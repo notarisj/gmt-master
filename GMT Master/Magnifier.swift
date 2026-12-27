@@ -25,6 +25,11 @@ final class Magnifier {
         var day: Int
     }
 
+    private struct Canvas {
+        let texture: LowLevelTexture
+        let material: UnlitMaterial
+    }
+
     // The picture's own scene.
     private let renderer: RealityRenderer
     private let camera = Entity()
@@ -32,7 +37,9 @@ final class Magnifier {
     /// Everything in it that needs materials and light.
     private(set) var parts: [Entity] = []
     private var hands: [Hand] = []
-    private let texture: LowLevelTexture
+    /// The picture on show, and one to draw the next in: the GPU may still be reading the first.
+    private var canvases: [Canvas]
+    private let picture = Entity()
     private var drawn: Look?
     /// Lets the watch's own drawing wait for the picture, as each renderer has its own queue.
     private let isDrawn: any MTLEvent
@@ -139,17 +146,19 @@ final class Magnifier {
         mesh.parts.replaceAll([.init(indexCount: indices.count, topology: .triangle,
                                      bounds: BoundingBox(min: low, max: high))])
 
-        texture = try LowLevelTexture(descriptor: .init(
-            pixelFormat: .bgra8Unorm_srgb, width: Self.resolution, height: Self.resolution,
-            textureUsage: [.renderTarget, .shaderRead]
-        ))
-        // The picture has been lit and developed already.
-        var material = UnlitMaterial(applyPostProcessToneMap: false)
-        material.color = .init(texture: .init(try TextureResource(from: texture)))
-        material.faceCulling = .back
-        let picture = Entity()
+        canvases = try (0..<2).map { _ in
+            let texture = try LowLevelTexture(descriptor: .init(
+                pixelFormat: .bgra8Unorm_srgb, width: Self.resolution, height: Self.resolution,
+                textureUsage: [.renderTarget, .shaderRead]
+            ))
+            // The picture has been lit and developed already.
+            var material = UnlitMaterial(applyPostProcessToneMap: false)
+            material.color = .init(texture: .init(try TextureResource(from: texture)))
+            material.faceCulling = .back
+            return Canvas(texture: texture, material: material)
+        }
         picture.name = "Magnifier_Picture"
-        picture.components.set(ModelComponent(mesh: try MeshResource(from: mesh), materials: [material]))
+        picture.components.set(ModelComponent(mesh: try MeshResource(from: mesh), materials: [canvases[0].material]))
         // Just under the lens's own surface, which adds the reflections.
         picture.position.z = -0.000004
         root.addChild(picture)
@@ -196,13 +205,16 @@ final class Magnifier {
         // The camera stays where it is until it has to move.
         var look = look
         if !hasMoved, let drawn { (look.eye, look.up) = (drawn.eye, drawn.up) }
-        drawn = look
-
+        // If this fails, the next frame starts afresh.
+        drawn = nil
         drawings += 1
         try renderer.updateAndRender(
-            deltaTime: 0, cameraOutput: .init(.singleProjection(colorTexture: texture.read())),
+            deltaTime: 0, cameraOutput: .init(.singleProjection(colorTexture: canvases[1].texture.read())),
             actionsAfterRender: [.signal(isDrawn, value: drawings)]
         )
+        canvases.swapAt(0, 1)
+        picture.components[ModelComponent.self]?.materials = [canvases[0].material]
+        drawn = look
         return [.wait(for: isDrawn, value: drawings)]
     }
 

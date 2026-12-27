@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.6.7 (27 December 2026)
+
+- Options opens again after the Screen Saver panel has been closed and reopened. macOS 27 doesn't show a screen saver's Options again once the Screen Saver panel has been closed and reopened, whichever saver it is; when that happens they now open in a window of their own.
+
+## 2.6.6 (27 December 2026)
+
+- Installing an update while the screen saver is in use no longer leaves the screen black until the next login.
+
+## 2.6.5 (27 December 2026)
+
+- The clock no longer appears, goes away and comes back as the screen saver starts.
+
+## 2.6.4 (27 December 2026)
+
+- The preview in System Settings no longer stays black after Options closes.
+- If the system has no room for a frame, the saver leaves the screen saver process free instead of making it wait again and again.
+- OK and Cancel in Options work even if the system has already let go of the view behind them.
+- If a display is unplugged, the others show the watch and the clock at once.
+- After a busy spell the frame rate goes back up by itself.
+- A new time zone is picked up while running, not only at the next start.
+- A sharper picture of the watch in the screen saver list, and new pictures in the README.
+
+## 2.6.3 (27 December 2026)
+
+- A first fix for Options not opening a second time. The saver no longer ends the system's screen saver process, which System Settings may still be connected to; it gives back what memory it can instead.
+
 ## 2.6.2 (27 December 2026)
 
 - The lens over the date is glass: it magnifies the date a little, and the hands swell gently as they pass under it.

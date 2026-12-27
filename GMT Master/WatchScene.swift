@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import RealityKit
 import simd
 
@@ -44,13 +45,14 @@ final class WatchScene {
     }
 
     /// The model and studio, read once and shared by every display's copy of the scene.
-    private struct Assets {
+    @MainActor
+    private final class Assets {
         let watch: Entity
         /// What can be seen through the lens over the date.
         let surroundings: [Entity]
         let environment: EnvironmentResource
 
-        @MainActor init(watch: Entity, environment: EnvironmentResource) throws {
+        init(watch: Entity, environment: EnvironmentResource) throws {
             self.environment = environment
             surroundings = try Magnifier.surroundings(in: watch)
             try watch.mergeStillMeshes(moving: Set(Magnifier.handNames + ["Bezel"]),
@@ -59,26 +61,32 @@ final class WatchScene {
         }
     }
 
-    private static var assets: Task<Assets, any Error>?
+    private static var loading: Task<Assets, any Error>?
+    /// Kept for as long as some scene uses it.
+    private static weak var loaded: Assets?
+    private let assets: Assets
 
     /// - Parameter bundle: the saver's own bundle; `Bundle.main` is the system process hosting it.
     static func load(from bundle: Bundle) async throws -> WatchScene {
-        let task = assets ?? Task {
-            async let watch = Entity(named: "Rolex", in: bundle)
+        if let loaded { return try WatchScene(loaded) }
+        let task = loading ?? Task {
+            // However it ends, the next start may have to try again.
+            defer { loading = nil }
+            async let watch = Entity(contentsOf: ModelFile.url(from: bundle))
             async let environment = StudioLighting.environment()
-            return try await Assets(watch: watch, environment: environment)
+            let assets = try await Assets(watch: watch, environment: environment)
+            loaded = assets
+            return assets
         }
-        assets = task
-        do {
-            return try WatchScene(await task.value)
-        } catch {
-            // Let the next start try again.
-            assets = nil
-            throw error
-        }
+        loading = task
+        let assets = try await task.value
+        // Putting a scene together is work too, and the view may have gone by now.
+        try Task.checkCancellation()
+        return try WatchScene(assets)
     }
 
     private init(_ assets: Assets) throws {
+        self.assets = assets
         watch = assets.watch.clone(recursive: true)
         hourHand = try Hand("HourHand", in: watch)
         minuteHand = try Hand("MinuteHand", in: watch)
@@ -184,6 +192,47 @@ final class WatchScene {
             entity.components.set(ImageBasedLightReceiverComponent(imageBasedLight: lights))
         }
         for child in entity.children { dress(child, from: lights) }
+    }
+}
+
+/// A copy of the model that belongs to this process alone.
+///
+/// The system's screen saver process may run for days, and RealityKit remembers files by their path. If an update
+/// replaced the saver meanwhile, the model could no longer be loaded and the screen stayed black.
+enum ModelFile {
+    @MainActor private static var copy: URL?
+
+    @MainActor
+    static func url(from bundle: Bundle) throws -> URL {
+        let files = FileManager.default
+        if let copy, files.fileExists(atPath: copy.path) { return copy }
+        guard let original = bundle.url(forResource: "Rolex", withExtension: "reality") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let folder = files.temporaryDirectory.appending(path: "GMT Master Model", directoryHint: .isDirectory)
+        removeOldCopies(in: folder)
+        do {
+            // Never the same path twice. On the same disk a copy takes no time and no space.
+            let place = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            try files.createDirectory(at: place, withIntermediateDirectories: true)
+            let url = place.appending(path: original.lastPathComponent)
+            try files.copyItem(at: original, to: url)
+            copy = url
+            return url
+        } catch {
+            Logger.saver.error("Couldn't copy the model: \(error.localizedDescription, privacy: .public)")
+            return original
+        }
+    }
+
+    /// Those of processes that have ended. One still running that needs its copy again makes a new one.
+    private static func removeOldCopies(in folder: URL) {
+        let files = FileManager.default
+        let places = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])
+        for place in places ?? [] {
+            let made = try? place.resourceValues(forKeys: [.creationDateKey]).creationDate
+            if let made, made.timeIntervalSinceNow < -86_400 { try? files.removeItem(at: place) }
+        }
     }
 }
 

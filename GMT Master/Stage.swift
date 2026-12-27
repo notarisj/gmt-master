@@ -54,18 +54,26 @@ final class Stage {
     /// The displays the parts are shared out between, from the left.
     private var displays: [CGPoint] = []
     private var castShot: Int?
+    /// Where on the timeline to begin.
+    private var beginning = 0.0
 
     /// The system opens every window on the main display and moves each to its own about half a second later.
     /// The opening waits in the dark for them, but not for ever: the screen saver may be on one display only.
     private static let longestWait = 1.5
     /// A display that turns up even later, but within this time, makes the opening start again.
     private static let opening = 10.0
+    /// When the lights are up and the clock is showing.
+    private static let lit = 4.4
 
     init(displayCount: @escaping () -> Int = { 1 }) { self.displayCount = displayCount }
 
     /// Call as a view starts. The timeline begins again when a new one starts on an empty stage.
-    func join(_ performer: Performer) {
-        if restartsWhenJoined || (!performers.contains(performer) && origins.isEmpty) { latest = nil }
+    /// - Parameter skippingOpening: whether to begin with the lights up, if it does begin again.
+    func join(_ performer: Performer, skippingOpening: Bool = false) {
+        if restartsWhenJoined || (!performers.contains(performer) && origins.isEmpty) {
+            latest = nil
+            beginning = skippingOpening ? Self.lit : 0
+        }
         performers.add(performer)
     }
 
@@ -91,25 +99,26 @@ final class Stage {
         guard elapsed < Self.opening else { return elapsed }
 
         let origins = origins
-        let isWaiting = origins.count < displayCount() && timestamp - firstTimestamp < Self.longestWait
+        let isWaiting = beginning == 0 && origins.count < displayCount() && timestamp - firstTimestamp < Self.longestWait
         if isWaiting || !origins.isSubset(of: displays) {
             begin(at: timestamp)
-            return 0
+            return beginning
         }
         return elapsed
     }
 
     private func begin(at timestamp: CFTimeInterval) {
-        origin = timestamp
+        origin = timestamp - beginning
         castShot = nil
     }
 
     func role(of performer: Performer, at elapsed: Double, showsClock: Bool) -> Role {
         let shot = Int(elapsed / Choreography.shotDuration)
-        // Displays come and go, but the parts change only in the dark between shots.
-        if castShot != shot {
+        // The parts change only in the dark between shots, unless a display has gone and taken its part with it.
+        let current = origins
+        if castShot != shot || !current.isSuperset(of: displays) {
             castShot = shot
-            let origins = origins.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+            let origins = current.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
             if origins != displays {
                 displays = origins
                 let places = origins.map { "\(Int($0.x)),\(Int($0.y))" }.joined(separator: " ")

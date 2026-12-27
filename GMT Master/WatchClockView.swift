@@ -34,8 +34,11 @@ final class WatchClockView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func start() { watchView.start() }
+    /// - Parameter skippingOpening: whether to begin with the lights already up.
+    func start(skippingOpening: Bool = false) { watchView.start(skippingOpening: skippingOpening) }
     func stop() { watchView.stop() }
+    /// Lets go of the model and the renderer. Starting again loads them.
+    func unload() { watchView.unload() }
 
     private func applySecondPlace() {
         let place = settings.secondPlace

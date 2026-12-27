@@ -31,7 +31,8 @@ enum StudioLighting {
 
     @MainActor
     static func environment() async throws -> EnvironmentResource {
-        guard let image = image(width: 1024, height: 512) else { throw CocoaError(.coderInvalidValue) }
+        // Half a million points: not on the main thread, which everything on screen shares.
+        guard let image = await Task.detached(operation: { image(width: 1024, height: 512) }).value else { throw CocoaError(.coderInvalidValue) }
         return try await EnvironmentResource(equirectangular: image, withName: "Studio")
     }
 

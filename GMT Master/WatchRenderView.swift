@@ -31,6 +31,10 @@ final class WatchRenderView: NSView, Performer {
     private var framings: (layout: ScreenLayout, shots: [Framing])?
     private var lastTimestamp: CFTimeInterval?
     private var framesInFlight = 0
+    /// While the system has no room for another frame: when to ask again, and how long to leave it after that.
+    private var pausedUntil: CFTimeInterval = 0
+    private var pause = 1.0
+    private var checkedMinute = 0
     /// Counts starts, so that a frame finishing late isn't taken off a newer count.
     private var run = 0
 
@@ -71,21 +75,24 @@ final class WatchRenderView: NSView, Performer {
 
     // MARK: - Running
 
-    func start() {
+    func start(skippingOpening: Bool = false) {
         load()
         guard displayLink == nil else { return }
         // The Mac may have travelled since.
-        NSTimeZone.resetSystemTimeZone()
+        checkedMinute = 0
         lastTimestamp = nil
         run += 1
         framesInFlight = 0
+        pausedUntil = 0
+        pause = 1
+        settingOffset = nil
         pacing.restart()
         let link = displayLink(target: DisplayLinkTarget(self), selector: #selector(DisplayLinkTarget.step))
         link.add(to: .main, forMode: .common)
         displayLink = link
         isBlank = false
         updateFrameRate()
-        stage.join(self)
+        stage.join(self, skippingOpening: skippingOpening)
     }
 
     private func updateFrameRate() {
@@ -113,6 +120,18 @@ final class WatchRenderView: NSView, Performer {
         loading = nil
     }
 
+    /// Stops, and gives back the memory the model and the renderer take.
+    func unload() {
+        stop()
+        // The GPU may still be drawing with them. It also makes coming straight back quick.
+        if let scene, let renderer {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { withExtendedLifetime((scene, renderer)) {} }
+        }
+        renderer = nil
+        scene = nil
+        metalLayer.drawableSize = CGSize(width: 1, height: 1)
+    }
+
     var displayOrigin: CGPoint? {
         guard displayLink != nil, let window else { return nil }
         return window.screen?.frame.origin ?? window.frame.origin
@@ -133,9 +152,10 @@ final class WatchRenderView: NSView, Performer {
                 self.scene = scene
                 self.loading = nil
             } catch {
-                Logger.saver.error("Couldn't load the watch: \(error.localizedDescription, privacy: .public)")
                 // Once stopped, `loading` belongs to a later start.
-                if !Task.isCancelled { self?.loading = nil }
+                guard !Task.isCancelled else { return }
+                Logger.saver.error("Couldn't load the watch: \(error.localizedDescription, privacy: .public)")
+                self?.loading = nil
             }
         }
     }
@@ -143,7 +163,7 @@ final class WatchRenderView: NSView, Performer {
     // MARK: - Drawing
 
     fileprivate func step(_ link: CADisplayLink) {
-        guard let scene, let renderer else { return }
+        guard let scene, let renderer, CACurrentMediaTime() >= pausedUntil else { return }
         let delta = min(max(link.targetTimestamp - (lastTimestamp ?? link.targetTimestamp), 0), 0.1)
         lastTimestamp = link.targetTimestamp
         pacing.advance(by: delta)
@@ -166,13 +186,24 @@ final class WatchRenderView: NSView, Performer {
             frame.lume = 0
         }
         let size = metalLayer.drawableSize
-        guard size.width >= 1, size.height >= 1, framesInFlight < Self.maximumFramesInFlight,
-              let nextDrawable = metalLayer.nextDrawable() else { return }
+        guard size.width >= 1, size.height >= 1, framesInFlight < Self.maximumFramesInFlight else { return }
+        guard let nextDrawable = metalLayer.nextDrawable() else {
+            // That took a second, on the thread every display and System Settings depend on. Ask less and less often.
+            pausedUntil = CACurrentMediaTime() + pause
+            pause = min(pause * 2, 8)
+            return
+        }
+        pause = 1
         // Only handed on to be presented, which Metal allows from any thread.
         nonisolated(unsafe) let drawable = nextDrawable
 
         // Show the time at which this frame will be on screen.
         let date = Date(timeIntervalSinceNow: max(0, link.targetTimestamp - CACurrentMediaTime()))
+        let minute = Int(date.timeIntervalSinceReferenceDate / 60)
+        if minute != checkedMinute {
+            checkedMinute = minute
+            NSTimeZone.resetSystemTimeZone()
+        }
         let home = TimeZone.current
         var setting = 0.0
         if frame.setting > 0 {
@@ -187,11 +218,11 @@ final class WatchRenderView: NSView, Performer {
         framings = (layout, shots)
         scene.apply(frame, framing: shots[frame.shotIndex % shots.count], reading: reading, aspect: layout.aspect)
 
+        framesInFlight += 1
+        let run = run
         do {
             let actions = try scene.prepare()
             let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: drawable.texture))
-            framesInFlight += 1
-            let run = run
             try renderer.updateAndRender(
                 deltaTime: delta,
                 cameraOutput: output,
