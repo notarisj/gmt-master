@@ -10,12 +10,11 @@ final class WatchClockView: NSView {
     private let watchView: WatchRenderView
     private let clock = ClockModel()
 
-    init(frame: NSRect, settings: SaverSettings, maximumFrameRate: Float = 60) {
+    init(frame: NSRect, settings: SaverSettings, targetFrameRate: Double = 60) {
         self.settings = settings
         watchView = WatchRenderView(
             frame: NSRect(origin: .zero, size: frame.size),
-            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-            maximumFrameRate: maximumFrameRate
+            targetFrameRate: targetFrameRate
         )
         super.init(frame: frame)
 

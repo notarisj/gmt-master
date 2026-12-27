@@ -70,7 +70,8 @@ final class WallpaperWindow: NSWindow {
 
     init(screen: NSScreen, settings: SaverSettings) {
         // Always on, so half the screen saver's frame rate.
-        picture = WatchClockView(frame: NSRect(origin: .zero, size: screen.frame.size), settings: settings, maximumFrameRate: 30)
+        picture = WatchClockView(frame: NSRect(origin: .zero, size: screen.frame.size), settings: settings,
+                                 targetFrameRate: 30)
         super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))

@@ -10,9 +10,14 @@ struct OptionsView: View {
         VStack(spacing: 0) {
             Form {
                 Toggle("Show time and date", isOn: $settings.showsClock)
-                LabeledContent("Second time zone") {
-                    SecondZonePicker(selection: $settings.secondTimeZoneIdentifier, showsLabel: false)
+                // Not LabeledContent, which moves a long name to a second line that the sheet has no room for.
+                HStack {
+                    Text("Second time zone")
                         .fixedSize()
+                    Spacer(minLength: 16)
+                    SecondZonePicker(selection: $settings.secondTimeZoneIdentifier, showsLabel: false)
+                        .lineLimit(1)
+                        .accessibilityLabel("Second time zone")
                 }
             }
             .formStyle(.grouped)
@@ -26,6 +31,6 @@ struct OptionsView: View {
             }
             .padding([.horizontal, .bottom], 20)
         }
-        .frame(width: 420, height: 160)
+        .frame(width: 480, height: 160)
     }
 }

@@ -86,7 +86,7 @@ final class WatchScene {
     // MARK: - Every frame
 
     /// - Parameter aspect: the view's width divided by its height.
-    func apply(_ frame: Frame, reading: DialReading, aspect: Double) {
+    func apply(_ frame: Frame, framing: Framing, reading: DialReading, aspect: Double) {
         hourHand.turn(to: reading.hour)
         minuteHand.turn(to: reading.minute)
         secondHand.turn(to: reading.second)
@@ -101,28 +101,22 @@ final class WatchScene {
         lights.components[ImageBasedLightComponent.self]?.intensityExponent = Float(log2(max(frame.light, 1e-6)) + Self.exposure)
         lights.orientation = simd_quatf(angle: Float(frame.lightAngle * .pi / 180), axis: [0, 1, 0])
         setLume(frame.lume)
-        place(camera: frame.camera, side: frame.side, aspect: aspect)
+        place(camera: frame.camera, framing: framing, aspect: aspect)
     }
 
     // MARK: - Camera
 
     /// Vertical, in degrees. Long, like a product photographer's lens, so the case isn't distorted.
-    private static let fieldOfView: Float = 24
+    private static let fieldOfView = Float(atan(Framing.halfView) * 2 * 180 / .pi)
     private static let exposure = 0.0
 
-    private func place(camera pose: CameraPose, side: Shot.Side, aspect: Double) {
-        func rotation(_ degrees: Double, _ axis: SIMD3<Double>) -> simd_quatd {
-            simd_quatd(angle: degrees * .pi / 180, axis: axis)
-        }
-        let orientation = rotation(pose.yaw, [0, 1, 0]) * rotation(-pose.pitch, [1, 0, 0]) * rotation(pose.roll, [0, 0, 1])
-
-        // On a narrow screen step back until the watch still fits its share of the width.
-        let distance = pose.distance * max(1, 1.5 / aspect)
-        let halfHeight = distance * tan(Double(Self.fieldOfView) / 2 * .pi / 180)
-        // Slide the whole camera sideways: the watch moves to a fifth of the width from the middle.
-        let slide = halfHeight * aspect * 0.40 * (side == .left ? 1 : -1)
-
-        let position = pose.target + orientation.act([slide, 0, distance])
+    private func place(camera pose: CameraPose, framing: Framing, aspect: Double) {
+        let orientation = Framing.orientation(of: pose)
+        let distance = pose.distance * framing.distance
+        let halfHeight = distance * Framing.halfView
+        let position = pose.target + orientation.act(
+            [framing.shift.x * halfHeight * aspect, framing.shift.y * halfHeight, distance]
+        )
         camera.position = SIMD3<Float>(position)
         camera.orientation = simd_quatf(ix: Float(orientation.imag.x), iy: Float(orientation.imag.y),
                                         iz: Float(orientation.imag.z), r: Float(orientation.real))
@@ -152,6 +146,8 @@ final class WatchScene {
             model.materials = model.materials.enumerated().map { index, original in
                 let name = (original as? PhysicallyBasedMaterial)?.name ?? ""
                 if name == "Lume" { lumeParts.append(LumePart(entity: entity, materialIndex: index)) }
+                // Modelled in the dial's black, which hides them.
+                if entity.name == "Dial_HourTicks_Mesh" { return Finish.print }
                 return Finish.named(name) ?? original
             }
             entity.components.set(model)
@@ -172,6 +168,7 @@ enum WatchSceneError: LocalizedError {
 }
 
 /// The finishes of the watch.
+@MainActor
 private enum Finish {
     static func named(_ name: String) -> PhysicallyBasedMaterial? {
         switch name {

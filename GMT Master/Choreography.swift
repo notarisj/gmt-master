@@ -115,13 +115,10 @@ struct Choreography {
 
         let clock = Ease.smooth(t, from: 2.4, to: 4.2) * (1 - Ease.smooth(t, from: end - 3.6, to: end - 2.0))
 
-        var pose = CameraPose.mix(shot.start, shot.end, reduceMotion ? 0.5 : t / end)
+        let pose = pose(of: shot, at: t)
         var lightAngle = 0.0
         var bezel = 0.0
         if !reduceMotion {
-            let arriving = 1 - Self.settle(t / 6.5)
-            pose.yaw += shot.arrival * arriving
-            pose.distance *= 1 + 0.10 * arriving
             lightAngle = -75 * (1 - Self.settle(t / 8)) + 26 * (t / end - 0.5)
             if shot.turnsBezel { bezel = Self.bezelAngle(at: t) }
         }
@@ -131,6 +128,24 @@ struct Choreography {
 
         return Frame(shotIndex: count, side: shot.side, camera: pose, light: light, lightAngle: lightAngle,
                      lume: lume, clock: clock, bezel: bezel, setting: setting)
+    }
+
+    private func pose(of shot: Shot, at t: Double) -> CameraPose {
+        guard !reduceMotion else { return .mix(shot.start, shot.end, 0.5) }
+        var pose = CameraPose.mix(shot.start, shot.end, t / Self.shotDuration)
+        let arriving = 1 - Self.settle(t / 6.5)
+        pose.yaw += shot.arrival * arriving
+        pose.distance *= 1 + 0.10 * arriving
+        return pose
+    }
+
+    /// One place for the camera to stand through each shot, in running order.
+    func framings(for layout: ScreenLayout) -> [Framing] {
+        // From the clock's first appearance to its last.
+        let moments = [2.4, 3.2, 4.5, 7, 15, 25, 35, Self.shotDuration - 2]
+        return Self.shots.map { shot in
+            Framing(poses: moments.map { pose(of: shot, at: $0) }, side: shot.side, layout: layout)
+        }
     }
 
     /// Fast at first, then a long glide to a stop: how a weighted camera head comes to rest.

@@ -12,8 +12,9 @@ final class WatchRenderView: NSView {
     var secondTimeZone: TimeZone?
 
     private let metalLayer = CAMetalLayer()
-    private let choreography: Choreography
-    private let maximumFrameRate: Float
+    private var choreography = Choreography()
+    private let targetFrameRate: Double
+    private var pacing: FramePacing
     private var renderer: RealityRenderer?
     private var scene: WatchScene?
     private var loading: Task<Void, Never>?
@@ -21,16 +22,21 @@ final class WatchRenderView: NSView {
     private var displayLink: CADisplayLink?
     private var elapsed = 0.0
     private var bezelTurn = BezelTurn()
+    /// Worked out once, as the shortest way changes direction at ten past four.
+    private var settingOffset: TimeInterval?
+    private var framings: (layout: ScreenLayout, shots: [Framing])?
     private var lastTimestamp: CFTimeInterval?
     private var framesInFlight = 0
+    /// Counts starts, so that a frame finishing late isn't taken off a newer count.
+    private var run = 0
 
     private static let maximumFramesInFlight = 2
     /// Enough for a 4K display. Bigger ones are scaled up, rather than spending the GPU on a screen saver.
     private static let maximumPixels = 3_840.0 * 2_160
 
-    init(frame: NSRect, reduceMotion: Bool, maximumFrameRate: Float) {
-        self.maximumFrameRate = maximumFrameRate
-        choreography = Choreography(reduceMotion: reduceMotion)
+    init(frame: NSRect, targetFrameRate: Double) {
+        self.targetFrameRate = targetFrameRate
+        pacing = FramePacing(target: targetFrameRate)
         super.init(frame: frame)
         wantsLayer = true
         metalLayer.device = MTLCreateSystemDefaultDevice()
@@ -42,6 +48,15 @@ final class WatchRenderView: NSView {
         // Give up on a frame rather than block the main thread when the display has gone away.
         metalLayer.allowsNextDrawableTimeout = true
         setAccessibilityElement(false)
+
+        updateReduceMotion()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(updateReduceMotion),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(powerStateChanged), name: .NSProcessInfoPowerStateDidChange, object: nil
+        )
     }
 
     @available(*, unavailable)
@@ -54,12 +69,34 @@ final class WatchRenderView: NSView {
     func start() {
         load()
         guard displayLink == nil else { return }
+        // The Mac may have travelled since.
+        NSTimeZone.resetSystemTimeZone()
         lastTimestamp = nil
-        let link = displayLink(target: self, selector: #selector(step))
-        let rate: Float = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : maximumFrameRate
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
+        run += 1
+        framesInFlight = 0
+        pacing.restart()
+        let link = displayLink(target: DisplayLinkTarget(self), selector: #selector(DisplayLinkTarget.step))
         link.add(to: .main, forMode: .common)
         displayLink = link
+        updateFrameRate()
+    }
+
+    private func updateFrameRate() {
+        pacing.target = ProcessInfo.processInfo.isLowPowerModeEnabled ? min(30, targetFrameRate) : targetFrameRate
+        pacing.setRefreshRate(window?.screen?.maximumFramesPerSecond ?? 0)
+        let rate = Float(pacing.rate)
+        guard let displayLink, displayLink.preferredFrameRateRange.preferred != rate else { return }
+        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+    }
+
+    /// Posted on any thread.
+    @objc nonisolated private func powerStateChanged() {
+        Task { @MainActor in self.updateFrameRate() }
+    }
+
+    @objc private func updateReduceMotion() {
+        choreography.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        framings = nil
     }
 
     func stop() {
@@ -85,18 +122,22 @@ final class WatchRenderView: NSView {
                 self.loading = nil
             } catch {
                 Logger.saver.error("Couldn't load the watch: \(error.localizedDescription, privacy: .public)")
-                self?.loading = nil
+                // Once stopped, `loading` belongs to a later start.
+                if !Task.isCancelled { self?.loading = nil }
             }
         }
     }
 
     // MARK: - Drawing
 
-    @objc private func step(_ link: CADisplayLink) {
+    fileprivate func step(_ link: CADisplayLink) {
         guard let scene, let renderer else { return }
         // The opening waits for the model. A stall, or a sleep, pauses the choreography instead of skipping ahead.
         let delta = min(max(link.targetTimestamp - (lastTimestamp ?? link.targetTimestamp), 0), 0.1)
         lastTimestamp = link.targetTimestamp
+        pacing.advance(by: delta)
+        // The view may have moved to another display, or the pace changed.
+        updateFrameRate()
         elapsed += delta
 
         let frame = choreography.frame(at: elapsed)
@@ -112,26 +153,40 @@ final class WatchRenderView: NSView {
         // Show the time at which this frame will be on screen.
         let date = Date(timeIntervalSinceNow: max(0, link.targetTimestamp - CACurrentMediaTime()))
         let home = TimeZone.current
-        let setting = frame.setting > 0 ? frame.setting * Movement.settingOffset(at: date, home: home) : 0
+        var setting = 0.0
+        if frame.setting > 0 {
+            let offset = settingOffset ?? Movement.settingOffset(at: date, home: home)
+            settingOffset = offset
+            setting = frame.setting * offset
+        }
         var reading = Movement.reading(at: date, setting: setting, home: home, second: secondTimeZone)
         reading.bezel = bezelTurn.angle(towards: reading.bezel, delta: delta)
-        scene.apply(frame, reading: reading, aspect: size.width / size.height)
+        let layout = ScreenLayout(aspect: size.width / size.height)
+        let shots = framings.flatMap { $0.layout == layout ? $0.shots : nil } ?? choreography.framings(for: layout)
+        framings = (layout, shots)
+        scene.apply(frame, framing: shots[frame.shotIndex % shots.count], reading: reading, aspect: layout.aspect)
 
         do {
             let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: drawable.texture))
             framesInFlight += 1
+            let run = run
             try renderer.updateAndRender(
                 deltaTime: delta,
                 cameraOutput: output,
                 whenScheduled: { _ in drawable.present() },
                 onComplete: { [weak self] _ in
-                    Task { @MainActor in self?.framesInFlight -= 1 }
+                    Task { @MainActor in self?.frameFinished(run: run) }
                 }
             )
+            pacing.frameDrawn()
         } catch {
-            framesInFlight = max(0, framesInFlight - 1)
+            frameFinished(run: run)
             Logger.saver.error("Couldn't draw a frame: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    private func frameFinished(run: Int) {
+        if run == self.run { framesInFlight = max(0, framesInFlight - 1) }
     }
 
     private func updateDrawableSize() {
@@ -147,6 +202,19 @@ final class WatchRenderView: NSView {
             metalLayer.contentsScale = scale
             metalLayer.drawableSize = size
         }
+    }
+}
+
+/// Stands between a display link and its view. The link keeps its target alive, so aiming it at the view would keep
+/// one the host dropped without stopping drawing for ever.
+@MainActor
+private final class DisplayLinkTarget: NSObject {
+    private weak var view: WatchRenderView?
+
+    init(_ view: WatchRenderView) { self.view = view }
+
+    @objc func step(_ link: CADisplayLink) {
+        if let view { view.step(link) } else { link.invalidate() }
     }
 }
 

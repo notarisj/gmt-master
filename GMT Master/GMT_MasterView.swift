@@ -6,12 +6,19 @@ import SwiftUI
 final class GMT_MasterView: ScreenSaverView {
     private let watchView: WatchClockView
     private var optionsWindow: NSWindow?
+    /// The small picture in System Settings. Judged by size too, as some systems call every view a preview.
+    private let isThumbnail: Bool
 
     private var activity: NSObjectProtocol?
-    private var pendingExit: DispatchWorkItem?
+    private var isRunning = false
+    private var resumesInWindow = false
+
+    /// The host process can hold several of these: one for each display and the preview in System Settings.
+    private static let views = NSHashTable<GMT_MasterView>.weakObjects()
 
     override init?(frame: NSRect, isPreview: Bool) {
         watchView = WatchClockView(frame: NSRect(origin: .zero, size: frame.size), settings: .load(from: Self.defaults))
+        isThumbnail = isPreview && frame.width < 600
         super.init(frame: frame, isPreview: isPreview)
         // The watch draws itself with a display link; there is nothing for animateOneFrame to do.
         animationTimeInterval = 1
@@ -19,18 +26,22 @@ final class GMT_MasterView: ScreenSaverView {
         watchView.autoresizingMask = [.width, .height]
         addSubview(watchView)
 
+        Self.views.add(self)
+
         // The system's host process outlives the screen saver and keeps the old view running unseen,
         // so listen for the end ourselves.
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(screenSaverWillStop),
-            name: Notification.Name("com.apple.screensaver.willstop"), object: nil
+            name: Notification.Name("com.apple.screensaver.willstop"), object: nil,
+            // The host is never the active app, and notifications otherwise wait until it is.
+            suspensionBehavior: .deliverImmediately
         )
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    deinit {
+    isolated deinit {
         DistributedNotificationCenter.default().removeObserver(self)
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
     }
@@ -39,8 +50,10 @@ final class GMT_MasterView: ScreenSaverView {
 
     override func startAnimation() {
         super.startAnimation()
-        pendingExit?.cancel()
-        pendingExit = nil
+        isRunning = true
+        resumesInWindow = false
+        // They may have been changed through another view.
+        watchView.settings = .load(from: Self.defaults)
         if activity == nil {
             // The host is never the active app, so without this App Nap slows the drawing down.
             // The Mac may still go to sleep on its own.
@@ -53,9 +66,22 @@ final class GMT_MasterView: ScreenSaverView {
 
     override func stopAnimation() {
         super.stopAnimation()
+        isRunning = false
+        resumesInWindow = false
         watchView.stop()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
+    }
+
+    /// The host may discard a view without stopping it, and the system's animation timer would then keep it alive.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil, isRunning {
+            stopAnimation()
+            resumesInWindow = true
+        } else if window != nil, resumesInWindow {
+            startAnimation()
+        }
     }
 
     override func draw(_ rect: NSRect) {
@@ -65,13 +91,17 @@ final class GMT_MasterView: ScreenSaverView {
 
     @objc private func screenSaverWillStop(_ notification: Notification) {
         // The preview in System Settings lives on.
-        guard !isPreview else { return }
+        guard !isThumbnail else { return }
         stopAnimation()
         // Without this, each activation leaves another copy of the saver in memory. The delay lets the system
-        // finish dismissing it, and starting again in the meantime cancels it.
-        let exitHost = DispatchWorkItem { exit(0) }
-        pendingExit = exitHost
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: exitHost)
+        // finish dismissing it. If the screen saver has started again by then, this process is showing it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            let isNeeded = Self.views.allObjects.contains {
+                ($0.isRunning && !$0.isThumbnail) || $0.optionsWindow?.isVisible == true
+            }
+            guard !isNeeded else { return }
+            exit(0)
+        }
     }
 
     // MARK: - Options
@@ -82,25 +112,29 @@ final class GMT_MasterView: ScreenSaverView {
     override var hasConfigureSheet: Bool { true }
 
     override var configureSheet: NSWindow? {
-        let options = OptionsView(settings: .load(from: Self.defaults)) { [weak self] newSettings in
-            self?.closeOptions(saving: newSettings)
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        // Each sheet closes itself, however many the host asks for.
+        let options = OptionsView(settings: .load(from: Self.defaults)) { [weak self, weak window] newSettings in
+            self?.close(window, saving: newSettings)
         }
         let content = NSHostingView(rootView: options)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: content.fittingSize), styleMask: [.titled],
-                              backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
+        window.setContentSize(content.fittingSize)
         window.contentView = content
         optionsWindow = window
         return window
     }
 
-    private func closeOptions(saving newSettings: SaverSettings?) {
+    private func close(_ window: NSWindow?, saving newSettings: SaverSettings?) {
         if let newSettings {
-            newSettings.save(to: Self.defaults)
-            watchView.settings = newSettings
+            let defaults = Self.defaults
+            newSettings.save(to: defaults)
+            // This process may be ended at any time.
+            defaults?.synchronize()
+            for view in Self.views.allObjects { view.watchView.settings = newSettings }
         }
-        guard let window = optionsWindow else { return }
+        guard let window else { return }
         if let parent = window.sheetParent { parent.endSheet(window) } else { window.close() }
-        optionsWindow = nil
+        if optionsWindow === window { optionsWindow = nil }
     }
 }

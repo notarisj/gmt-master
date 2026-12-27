@@ -15,11 +15,6 @@ struct DialReading: Equatable {
 
 /// Turns a moment in time into hand positions, the way the real movement does.
 enum Movement {
-    /// The watch beats 28,800 times an hour: the seconds hand takes eight small steps a second.
-    static let beatsPerSecond = 8.0
-    /// The part of each beat the seconds hand spends moving; it rests for the remainder.
-    private static let beatTravel = 0.55
-
     private static let turn = 2 * Double.pi
 
     /// - Parameters:
@@ -34,7 +29,8 @@ enum Movement {
         return DialReading(
             hour: shown / 43_200 * turn,
             minute: shown / 3_600 * turn,
-            second: beat(time.secondsOfDay.truncatingRemainder(dividingBy: 60)) / 60 * turn,
+            // An even sweep. The real movement's eight beats a second don't divide into a display's frames, so they judder.
+            second: time.secondsOfDay.truncatingRemainder(dividingBy: 60) / 60 * turn,
             gmt: shown / 86_400 * turn,
             bezel: bezel(at: date, home: home, second: second),
             day: time.day
@@ -53,14 +49,6 @@ enum Movement {
         let display = 10.0 * 3_600 + 10 * 60
         let now = clock(at: date, in: home).secondsOfDay
         return (display - now).remainder(dividingBy: 43_200)
-    }
-
-    /// Seconds quantised to beats, with a quick eased step instead of a jump.
-    private static func beat(_ seconds: Double) -> Double {
-        let beats = seconds * beatsPerSecond
-        let whole = beats.rounded(.down)
-        let step = Ease.smooth((beats - whole) / beatTravel)
-        return (whole + step) / beatsPerSecond
     }
 
     /// Always Gregorian: the date wheel has 31 days whatever calendar the Mac uses.

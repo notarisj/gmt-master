@@ -10,14 +10,17 @@ final class ClockModel {
     var secondPlace: Place?
 }
 
-/// The time and date, on the half of the screen the watch leaves free.
+/// The time and date, on the part of the screen the watch leaves free.
 struct ClockOverlay: View {
     let model: ClockModel
 
     var body: some View {
         GeometryReader { geometry in
             // Sized from the screen, so it looks the same on a laptop, a 6K display and the small preview.
-            let unit = min(geometry.size.height, geometry.size.width / 1.6)
+            let layout = ScreenLayout(aspect: geometry.size.width / max(geometry.size.height, 1))
+            let centre = layout.clockCentre(side: model.side)
+            let unit = layout.isStacked ? min(geometry.size.width, geometry.size.height / 1.6)
+                : min(geometry.size.height, geometry.size.width / 1.6)
             TimelineView(.everyMinute) { context in
                 VStack(spacing: unit * 0.024) {
                     time(context.date, in: .current, size: unit * 0.115)
@@ -34,13 +37,15 @@ struct ClockOverlay: View {
                 .minimumScaleFactor(0.5)
                 .accessibilityElement(children: .combine)
             }
-            .frame(width: geometry.size.width * 0.42)
+            .frame(width: geometry.size.width * layout.clockWidth)
             // Comes into focus as it appears.
             .opacity(model.isVisible ? 1 : 0)
             .blur(radius: model.isVisible ? 0 : unit * 0.012)
             .animation(.easeInOut(duration: 1.6), value: model.isVisible)
-            .position(x: geometry.size.width * (model.side == .left ? 0.74 : 0.26), y: geometry.size.height / 2)
+            .position(x: geometry.size.width * centre.x, y: geometry.size.height * centre.y)
         }
+        // The watch keeps its side in every language, so the clock must too.
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     /// The place the bezel is turned to, with its own date: it may already be tomorrow there.
