@@ -188,6 +188,7 @@ final class WatchRenderView: NSView, Performer {
         scene.apply(frame, framing: shots[frame.shotIndex % shots.count], reading: reading, aspect: layout.aspect)
 
         do {
+            let actions = try scene.prepare()
             let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: drawable.texture))
             framesInFlight += 1
             let run = run
@@ -197,7 +198,8 @@ final class WatchRenderView: NSView, Performer {
                 whenScheduled: { _ in drawable.present() },
                 onComplete: { [weak self] _ in
                     Task { @MainActor in self?.frameFinished(run: run) }
-                }
+                },
+                actionsBeforeRender: actions
             )
             pacing.frameDrawn()
             isBlank = role.content == .clock

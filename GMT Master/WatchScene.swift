@@ -16,6 +16,8 @@ final class WatchScene {
     private let gmtHand: Hand
     private let bezel: Hand
     private let dateWheel: Hand
+    private let magnifier: Magnifier
+    private var look: Magnifier.Look?
     private var lumeParts: [LumePart] = []
     private var shownLume = -1.0
     private var shownDay = 0
@@ -42,19 +44,33 @@ final class WatchScene {
     }
 
     /// The model and studio, read once and shared by every display's copy of the scene.
-    private static var assets: Task<(watch: Entity, environment: EnvironmentResource), any Error>?
+    private struct Assets {
+        let watch: Entity
+        /// What can be seen through the lens over the date.
+        let surroundings: [Entity]
+        let environment: EnvironmentResource
+
+        @MainActor init(watch: Entity, environment: EnvironmentResource) throws {
+            self.environment = environment
+            surroundings = try Magnifier.surroundings(in: watch)
+            try watch.mergeStillMeshes(moving: Set(Magnifier.handNames + ["Bezel"]),
+                                       kept: ["Crystal_Cyclops_Mesh", "Dial_HourTicks_Mesh"])
+            self.watch = watch
+        }
+    }
+
+    private static var assets: Task<Assets, any Error>?
 
     /// - Parameter bundle: the saver's own bundle; `Bundle.main` is the system process hosting it.
     static func load(from bundle: Bundle) async throws -> WatchScene {
         let task = assets ?? Task {
             async let watch = Entity(named: "Rolex", in: bundle)
             async let environment = StudioLighting.environment()
-            return try await (watch, environment)
+            return try await Assets(watch: watch, environment: environment)
         }
         assets = task
         do {
-            let (watch, environment) = try await task.value
-            return try WatchScene(watch: watch.clone(recursive: true), environment: environment)
+            return try WatchScene(await task.value)
         } catch {
             // Let the next start try again.
             assets = nil
@@ -62,8 +78,8 @@ final class WatchScene {
         }
     }
 
-    private init(watch: Entity, environment: EnvironmentResource) throws {
-        self.watch = watch
+    private init(_ assets: Assets) throws {
+        watch = assets.watch.clone(recursive: true)
         hourHand = try Hand("HourHand", in: watch)
         minuteHand = try Hand("MinuteHand", in: watch)
         secondHand = try Hand("SecondHand", in: watch)
@@ -71,7 +87,7 @@ final class WatchScene {
         bezel = try Hand("Bezel", in: watch)
         dateWheel = try Hand("DateWheel", in: watch)
 
-        var light = ImageBasedLightComponent(source: .single(environment), intensityExponent: -20)
+        var light = ImageBasedLightComponent(source: .single(assets.environment), intensityExponent: -20)
         light.inheritsRotation = true
         lights.components.set(light)
 
@@ -80,7 +96,10 @@ final class WatchScene {
         root.addChild(watch)
         root.addChild(lights)
         root.addChild(camera)
-        dress(watch)
+        magnifier = try Magnifier(watch: watch, surroundings: assets.surroundings.map { $0.clone(recursive: false) },
+                                  light: light, in: root)
+        dress(watch, from: lights)
+        for part in magnifier.parts { dress(part, from: magnifier.lights) }
     }
 
     // MARK: - Every frame
@@ -98,10 +117,20 @@ final class WatchScene {
         }
 
         // Exponents are in stops, so black is a very negative one.
-        lights.components[ImageBasedLightComponent.self]?.intensityExponent = Float(log2(max(frame.light, 1e-6)) + Self.exposure)
+        let exposure = Float(log2(max(frame.light, 1e-6)) + Self.exposure)
+        lights.components[ImageBasedLightComponent.self]?.intensityExponent = exposure
         lights.orientation = simd_quatf(angle: Float(frame.lightAngle * .pi / 180), axis: [0, 1, 0])
         setLume(frame.lume)
         place(camera: frame.camera, framing: framing, aspect: aspect)
+        look = Magnifier.Look(eye: camera.position, up: camera.orientation.act([0, 1, 0]), light: exposure,
+                              lightAngle: frame.lightAngle, lume: shownLume, day: reading.day)
+    }
+
+    /// Call after `apply` and just before drawing the scene.
+    /// - Returns: what the drawing must wait for.
+    func prepare() throws -> [RealityRenderer.MetalEventAction] {
+        guard let look else { return [] }
+        return try magnifier.update(look)
     }
 
     // MARK: - Camera
@@ -140,20 +169,21 @@ final class WatchScene {
 
     // MARK: - Materials
 
-    /// Replaces the exported placeholder materials, by name, with physical ones, and lights every part from the studio.
-    private func dress(_ entity: Entity) {
+    /// Replaces the exported placeholder materials, by name, with physical ones, and lights every part.
+    private func dress(_ entity: Entity, from lights: Entity) {
         if var model = entity.components[ModelComponent.self] {
             model.materials = model.materials.enumerated().map { index, original in
                 let name = (original as? PhysicallyBasedMaterial)?.name ?? ""
                 if name == "Lume" { lumeParts.append(LumePart(entity: entity, materialIndex: index)) }
                 // Modelled in the dial's black, which hides them.
                 if entity.name == "Dial_HourTicks_Mesh" { return Finish.print }
+                if entity.name == "Crystal_Cyclops_Mesh" { return Finish.lens }
                 return Finish.named(name) ?? original
             }
             entity.components.set(model)
             entity.components.set(ImageBasedLightReceiverComponent(imageBasedLight: lights))
         }
-        for child in entity.children { dress(child) }
+        for child in entity.children { dress(child, from: lights) }
     }
 }
 
@@ -226,6 +256,13 @@ private enum Finish {
         var material = make(0.90, 0.92, 0.88, metallic: 0, roughness: 0.55)
         material.emissiveColor = .init(color: NSColor(srgbRed: 0.16, green: 0.60, blue: 1, alpha: 1))
         material.emissiveIntensity = 0
+        return material
+    }()
+
+    /// The lens isn't coated, so it reflects like plain sapphire.
+    static let lens: PhysicallyBasedMaterial = {
+        var material = sapphire
+        material.specular = 0.2
         return material
     }()
 

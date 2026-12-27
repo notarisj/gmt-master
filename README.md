@@ -64,6 +64,8 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/WatchRenderView.swift` | Draws the scene, frame by frame |
 | `GMT Master/FramePacing.swift` | Picks an even frame rate |
 | `GMT Master/WatchScene.swift`, `StudioLighting.swift` | The model, its materials and the lights |
+| `GMT Master/Magnifier.swift` | The glass lens over the date |
+| `GMT Master/MeshMerging.swift` | Joins still parts of the model, so that they cost less to draw |
 | `GMT Master/Movement.swift` | Turns the time into hand, date and bezel angles |
 | `GMT Master/Choreography.swift` | The camera shots |
 | `GMT Master/Framing.swift` | Keeps the watch clear of the clock on every screen shape |

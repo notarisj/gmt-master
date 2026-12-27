@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.2 (27 December 2026)
+
+- The lens over the date is glass: it magnifies the date a little, and the hands swell gently as they pass under it.
+- Lighter on the processor and battery than 2.5.2, even with the lens: parts that never move are drawn together, and what the lens shows is drawn again only when it changes.
+
 ## 2.5.2 (27 December 2026)
 
 - Options no longer uses menus, which could leave it and System Settings stuck. The second time zone has a switch and two lists.
