@@ -5,6 +5,7 @@ import SwiftUI
 @Observable
 final class ClockModel {
     var side: Shot.Side = .left
+    var content = Content.watchAndClock
     var isVisible = false
     /// The place the bezel is turned to.
     var secondPlace: Place?
@@ -17,10 +18,9 @@ struct ClockOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             // Sized from the screen, so it looks the same on a laptop, a 6K display and the small preview.
-            let layout = ScreenLayout(aspect: geometry.size.width / max(geometry.size.height, 1))
+            let layout = ScreenLayout(aspect: geometry.size.width / max(geometry.size.height, 1), content: model.content)
             let centre = layout.clockCentre(side: model.side)
-            let unit = layout.isStacked ? min(geometry.size.width, geometry.size.height / 1.6)
-                : min(geometry.size.height, geometry.size.width / 1.6)
+            let unit = layout.clockUnit(in: geometry.size)
             TimelineView(.everyMinute) { context in
                 VStack(spacing: unit * 0.024) {
                     time(context.date, in: .current, size: unit * 0.115)

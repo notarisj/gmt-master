@@ -17,8 +17,9 @@ final class GMT_MasterView: ScreenSaverView {
     private static let views = NSHashTable<GMT_MasterView>.weakObjects()
 
     override init?(frame: NSRect, isPreview: Bool) {
-        watchView = WatchClockView(frame: NSRect(origin: .zero, size: frame.size), settings: .load(from: Self.defaults))
         isThumbnail = isPreview && frame.width < 600
+        watchView = WatchClockView(frame: NSRect(origin: .zero, size: frame.size), settings: .load(from: Self.defaults),
+                                   isAlone: isThumbnail)
         super.init(frame: frame, isPreview: isPreview)
         // The watch draws itself with a display link; there is nothing for animateOneFrame to do.
         animationTimeInterval = 1

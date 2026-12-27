@@ -2,25 +2,34 @@ import Foundation
 import simd
 
 /// How the watch and the clock share the screen: side by side, or one above the other where it is taller than wide.
+/// On its own, either takes the middle.
 struct ScreenLayout: Equatable {
     /// The display's width divided by its height.
     var aspect: Double
+    var content = Content.watchAndClock
 
     var isStacked: Bool { aspect < 1 }
 
     /// The middle of the clock, as fractions of the width and height from the top left.
     func clockCentre(side: Shot.Side) -> CGPoint {
+        if content == .clock { return CGPoint(x: 0.5, y: 0.5) }
         // Stacked, "left" is the watch on top.
-        isStacked ? CGPoint(x: 0.5, y: side == .left ? 0.80 : 0.20) : CGPoint(x: side == .left ? 0.76 : 0.24, y: 0.5)
+        return isStacked ? CGPoint(x: 0.5, y: side == .left ? 0.80 : 0.20) : CGPoint(x: side == .left ? 0.76 : 0.24, y: 0.5)
     }
 
     /// The most of the width the clock may take.
-    var clockWidth: Double { isStacked ? 0.88 : 0.36 }
+    var clockWidth: Double { isStacked || content == .clock ? 0.88 : 0.36 }
+
+    /// The length the clock's sizes are fractions of.
+    func clockUnit(in size: CGSize) -> CGFloat {
+        let unit = isStacked ? min(size.width, size.height / 1.6) : min(size.height, size.width / 1.6)
+        return content == .clock && !isStacked ? unit * 1.5 : unit
+    }
 
     /// How far from the middle of the screen towards the clock the watch may reach, where 1 is the edge.
-    fileprivate var reachTowardsClock: Double { isStacked ? 0.28 : 0.14 }
+    fileprivate var reachTowardsClock: Double { content == .watch ? .infinity : isStacked ? 0.28 : 0.14 }
     /// Where the watch sits when nothing stops it.
-    fileprivate var restingPlace: Double { isStacked ? 0.34 : 0.40 }
+    fileprivate var restingPlace: Double { content == .watch ? 0 : isStacked ? 0.34 : 0.40 }
 }
 
 /// Where the camera stands for a whole shot, so that the watch never runs under the clock.
@@ -58,7 +67,10 @@ struct Framing {
                     // Everything stays clear of the clock. The bracelet may run off the outer edge; the dial may not.
                     let main = layout.isStacked ? y : x
                     along.keep(main * outward, depth: depth, above: -layout.reachTowardsClock)
-                    if part.isDial { along.keep(main * outward, depth: depth, below: 0.98) }
+                    if part.isDial {
+                        along.keep(main * outward, depth: depth, below: 0.98)
+                        if layout.content == .watch { along.keep(main * outward, depth: depth, above: -0.98) }
+                    }
                     if layout.isStacked {
                         across.keep(x, depth: depth, above: -0.95)
                         across.keep(x, depth: depth, below: 0.95)

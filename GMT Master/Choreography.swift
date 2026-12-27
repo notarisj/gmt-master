@@ -38,6 +38,7 @@ struct Shot {
 
 /// Everything one frame needs. Worked out from the elapsed time alone, so any frame can be drawn on its own.
 struct Frame {
+    /// Its place in the running order.
     var shotIndex: Int
     var side: Shot.Side
     var camera: CameraPose
@@ -96,10 +97,11 @@ struct Choreography {
              arrival: 16),
     ]
 
-    func frame(at elapsed: Double) -> Frame {
+    /// - Parameter shotOffset: how many shots to be ahead in the running order.
+    func frame(at elapsed: Double, shotOffset: Int = 0) -> Frame {
         let time = max(elapsed, 0)
         let count = Int(time / Self.shotDuration)
-        let index = count % Self.shots.count
+        let index = (count + shotOffset) % Self.shots.count
         let shot = Self.shots[index]
         let t = time - Double(count) * Self.shotDuration
         let end = Self.shotDuration
@@ -126,7 +128,7 @@ struct Choreography {
         // Only the very first shot sets the hands; after that they simply keep time.
         let setting = reduceMotion || count > 0 ? 0 : 1 - Ease.smooth(t, from: 2.0, to: 7.0)
 
-        return Frame(shotIndex: count, side: shot.side, camera: pose, light: light, lightAngle: lightAngle,
+        return Frame(shotIndex: index, side: shot.side, camera: pose, light: light, lightAngle: lightAngle,
                      lume: lume, clock: clock, bezel: bezel, setting: setting)
     }
 

@@ -5,9 +5,10 @@ import RealityKit
 
 /// Draws the watch straight to a Metal layer, in step with the display.
 @MainActor
-final class WatchRenderView: NSView {
+final class WatchRenderView: NSView, Performer {
     /// Called for each frame drawn, so the clock can follow the same choreography.
-    var onFrame: ((Frame) -> Void)?
+    var onFrame: ((Frame, Content) -> Void)?
+    var showsClock = true
     /// The time zone read on the bezel; nil leaves it at 12.
     var secondTimeZone: TimeZone?
 
@@ -20,7 +21,10 @@ final class WatchRenderView: NSView {
     private var loading: Task<Void, Never>?
 
     private var displayLink: CADisplayLink?
+    private let stage: Stage
     private var elapsed = 0.0
+    /// Whether the picture is black and can be left alone, while this display shows only the clock.
+    private var isBlank = false
     private var bezelTurn = BezelTurn()
     /// Worked out once, as the shortest way changes direction at ten past four.
     private var settingOffset: TimeInterval?
@@ -34,7 +38,8 @@ final class WatchRenderView: NSView {
     /// Enough for a 4K display. Bigger ones are scaled up, rather than spending the GPU on a screen saver.
     private static let maximumPixels = 3_840.0 * 2_160
 
-    init(frame: NSRect, targetFrameRate: Double) {
+    init(frame: NSRect, targetFrameRate: Double, stage: Stage) {
+        self.stage = stage
         self.targetFrameRate = targetFrameRate
         pacing = FramePacing(target: targetFrameRate)
         super.init(frame: frame)
@@ -78,7 +83,9 @@ final class WatchRenderView: NSView {
         let link = displayLink(target: DisplayLinkTarget(self), selector: #selector(DisplayLinkTarget.step))
         link.add(to: .main, forMode: .common)
         displayLink = link
+        isBlank = false
         updateFrameRate()
+        stage.join(self)
     }
 
     private func updateFrameRate() {
@@ -104,6 +111,11 @@ final class WatchRenderView: NSView {
         displayLink = nil
         loading?.cancel()
         loading = nil
+    }
+
+    var displayOrigin: CGPoint? {
+        guard displayLink != nil, let window else { return nil }
+        return window.screen?.frame.origin ?? window.frame.origin
     }
 
     private func load() {
@@ -132,18 +144,27 @@ final class WatchRenderView: NSView {
 
     fileprivate func step(_ link: CADisplayLink) {
         guard let scene, let renderer else { return }
-        // The opening waits for the model. A stall, or a sleep, pauses the choreography instead of skipping ahead.
         let delta = min(max(link.targetTimestamp - (lastTimestamp ?? link.targetTimestamp), 0), 0.1)
         lastTimestamp = link.targetTimestamp
         pacing.advance(by: delta)
         // The view may have moved to another display, or the pace changed.
         updateFrameRate()
-        elapsed += delta
+        // The opening waits for the model.
+        elapsed = stage.elapsed(at: link.targetTimestamp)
 
-        let frame = choreography.frame(at: elapsed)
-        onFrame?(frame)
+        let role = stage.role(of: self, at: elapsed, showsClock: showsClock)
+        var frame = choreography.frame(at: elapsed, shotOffset: role.shotOffset)
+        onFrame?(frame, role.content)
 
-        updateDrawableSize()
+        if updateDrawableSize() || role.content != .clock { isBlank = false }
+        if isBlank {
+            pacing.frameDrawn()
+            return
+        }
+        if role.content == .clock {
+            frame.light = 0
+            frame.lume = 0
+        }
         let size = metalLayer.drawableSize
         guard size.width >= 1, size.height >= 1, framesInFlight < Self.maximumFramesInFlight,
               let nextDrawable = metalLayer.nextDrawable() else { return }
@@ -161,7 +182,7 @@ final class WatchRenderView: NSView {
         }
         var reading = Movement.reading(at: date, setting: setting, home: home, second: secondTimeZone)
         reading.bezel = bezelTurn.angle(towards: reading.bezel, delta: delta)
-        let layout = ScreenLayout(aspect: size.width / size.height)
+        let layout = ScreenLayout(aspect: size.width / size.height, content: role.content)
         let shots = framings.flatMap { $0.layout == layout ? $0.shots : nil } ?? choreography.framings(for: layout)
         framings = (layout, shots)
         scene.apply(frame, framing: shots[frame.shotIndex % shots.count], reading: reading, aspect: layout.aspect)
@@ -179,6 +200,7 @@ final class WatchRenderView: NSView {
                 }
             )
             pacing.frameDrawn()
+            isBlank = role.content == .clock
         } catch {
             frameFinished(run: run)
             Logger.saver.error("Couldn't draw a frame: \(error.localizedDescription, privacy: .public)")
@@ -189,7 +211,8 @@ final class WatchRenderView: NSView {
         if run == self.run { framesInFlight = max(0, framesInFlight - 1) }
     }
 
-    private func updateDrawableSize() {
+    /// - Returns: whether it changed.
+    private func updateDrawableSize() -> Bool {
         let scale = window?.backingScaleFactor ?? 2
         var size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
         let excess = size.width * size.height / Self.maximumPixels
@@ -198,10 +221,10 @@ final class WatchRenderView: NSView {
             size.height /= excess.squareRoot()
         }
         size = CGSize(width: size.width.rounded(.down), height: size.height.rounded(.down))
-        if metalLayer.drawableSize != size {
-            metalLayer.contentsScale = scale
-            metalLayer.drawableSize = size
-        }
+        guard metalLayer.drawableSize != size else { return false }
+        metalLayer.contentsScale = scale
+        metalLayer.drawableSize = size
+        return true
     }
 }
 
