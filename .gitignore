@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+
+# Xcode
+xcuserdata/
+DerivedData/
+build/
+
+# Finished zips from Tools/release.sh; they belong in Releases
+dist.noindex/
+
+# The first 3D model, kept locally; it is in the history at v2.0
+Old Model/
+
+# Personal settings
+.claude/settings.local.json
