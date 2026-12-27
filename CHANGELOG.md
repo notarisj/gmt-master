@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.2 (27 December 2026)
+
+- Options no longer uses menus, which could leave it and System Settings stuck. The second time zone has a switch and two lists.
+- The preview in System Settings carries on after the screen saver stops.
+- The displays are split from the start, even if the preview was already playing.
+- The system's screen saver process, and its memory, are let go a few seconds after the last use.
+- 2.5.1: the displays no longer start mirrored. The opening waits for every display to be in place.
+
 ## 2.5 (27 December 2026)
 
 - With two or more displays, the watch and the clock are on separate displays and swap every 90 seconds, in the dark between shots.

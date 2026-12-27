@@ -28,8 +28,12 @@ final class GMT_MasterView: ScreenSaverView {
         addSubview(watchView)
 
         Self.views.add(self)
+        Stage.shared.restartsWhenJoined = true
 
-        // The system's host process outlives the screen saver and keeps the old view running unseen,
+        // From macOS 27 the system takes the views away itself, and its process also holds the preview in
+        // System Settings, which must live on.
+        if #available(macOS 27, *) { return }
+        // Before that the process outlives the screen saver and keeps the old view running unseen,
         // so listen for the end ourselves.
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(screenSaverWillStop),
@@ -45,6 +49,17 @@ final class GMT_MasterView: ScreenSaverView {
     isolated deinit {
         DistributedNotificationCenter.default().removeObserver(self)
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        Self.endIdleHost()
+    }
+
+    /// The system keeps its screen saver process, and all the memory the renderer took, for some time after the last
+    /// view has gone. End it, but never while anything is left: a preview, another display or a sheet.
+    private static func endIdleHost() {
+        guard ProcessInfo.processInfo.processName.hasPrefix("legacyScreenSaver") else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            // A view may be let go some time after it has left its window.
+            if views.allObjects.allSatisfy({ $0.window == nil && $0.optionsWindow?.isVisible != true }) { exit(0) }
+        }
     }
 
     // MARK: - Running
@@ -80,7 +95,10 @@ final class GMT_MasterView: ScreenSaverView {
         if window == nil, isRunning {
             stopAnimation()
             resumesInWindow = true
-        } else if window != nil, resumesInWindow {
+        }
+        if window == nil {
+            Self.endIdleHost()
+        } else if resumesInWindow {
             startAnimation()
         }
     }

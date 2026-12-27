@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import OSLog
 
 /// What one display shows.
@@ -38,23 +38,40 @@ protocol Performer: AnyObject {
 /// Keeps every display on the same timeline.
 @MainActor
 final class Stage {
-    static let shared = Stage()
+    static let shared = Stage(displayCount: { NSScreen.screens.count })
 
+    /// Whether everything begins again when a display joins, as when the screen saver starts while System Settings
+    /// is showing its preview. Otherwise a display that joins late takes its part at the next shot.
+    var restartsWhenJoined = false
+
+    /// How many displays to expect.
+    private let displayCount: () -> Int
     private let performers = NSHashTable<AnyObject>.weakObjects()
     /// The moment, on the display links' clock, at which the timeline began, less any pauses since.
     private var origin: CFTimeInterval = 0
+    private var firstTimestamp: CFTimeInterval = 0
     private var latest: CFTimeInterval?
+    /// The displays the parts are shared out between, from the left.
     private var displays: [CGPoint] = []
     private var castShot: Int?
 
+    /// The system opens every window on the main display and moves each to its own about half a second later.
+    /// The opening waits in the dark for them, but not for ever: the screen saver may be on one display only.
+    private static let longestWait = 1.5
+    /// A display that turns up even later, but within this time, makes the opening start again.
+    private static let opening = 10.0
+
+    init(displayCount: @escaping () -> Int = { 1 }) { self.displayCount = displayCount }
+
     /// Call as a view starts. The timeline begins again when a new one starts on an empty stage.
     func join(_ performer: Performer) {
-        guard !performers.contains(performer) else { return }
-        if !performers.allObjects.contains(where: { ($0 as? Performer)?.displayOrigin != nil }) {
-            latest = nil
-            castShot = nil
-        }
+        if restartsWhenJoined || (!performers.contains(performer) && origins.isEmpty) { latest = nil }
         performers.add(performer)
+    }
+
+    /// Where the views that are running are now.
+    private var origins: Set<CGPoint> {
+        Set(performers.allObjects.compactMap { ($0 as? Performer)?.displayOrigin })
     }
 
     /// Seconds into the timeline at a display link's timestamp.
@@ -65,22 +82,38 @@ final class Stage {
             if gap > 0.1 { origin += gap - 0.1 }
             self.latest = max(latest, timestamp)
         } else {
-            origin = timestamp
+            begin(at: timestamp)
+            firstTimestamp = timestamp
             latest = timestamp
+            displays = []
         }
-        return max(0, timestamp - origin)
+        let elapsed = max(0, timestamp - origin)
+        guard elapsed < Self.opening else { return elapsed }
+
+        let origins = origins
+        let isWaiting = origins.count < displayCount() && timestamp - firstTimestamp < Self.longestWait
+        if isWaiting || !origins.isSubset(of: displays) {
+            begin(at: timestamp)
+            return 0
+        }
+        return elapsed
+    }
+
+    private func begin(at timestamp: CFTimeInterval) {
+        origin = timestamp
+        castShot = nil
     }
 
     func role(of performer: Performer, at elapsed: Double, showsClock: Bool) -> Role {
         let shot = Int(elapsed / Choreography.shotDuration)
         // Displays come and go, but the parts change only in the dark between shots.
-        if castShot != shot || elapsed - Double(shot) * Choreography.shotDuration < 0.3 {
+        if castShot != shot {
             castShot = shot
-            let origins = Set(performers.allObjects.compactMap { ($0 as? Performer)?.displayOrigin })
-                .sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+            let origins = origins.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
             if origins != displays {
                 displays = origins
-                Logger.saver.notice("Displays: \(origins.map { "\(Int($0.x)),\(Int($0.y))" }.joined(separator: " "), privacy: .public)")
+                let places = origins.map { "\(Int($0.x)),\(Int($0.y))" }.joined(separator: " ")
+                Logger.saver.notice("Displays: \(places, privacy: .public) of \(self.displayCount())")
             }
         }
         guard let place = performer.displayOrigin, let position = displays.firstIndex(of: place) else {
