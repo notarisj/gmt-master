@@ -103,7 +103,7 @@ enum ClockFont {
 
     /// Makes a bundled font available to this process; nil if that fails.
     private static func register(_ file: String, type: String, postScriptName: String) -> String? {
-        if let url = Bundle(for: WatchRenderView.self).url(forResource: file, withExtension: type) {
+        if let url = Bundle(for: WatchRenderView.self).resource(file, withExtension: type) {
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }
         return NSFont(name: postScriptName, size: 12) == nil ? nil : postScriptName

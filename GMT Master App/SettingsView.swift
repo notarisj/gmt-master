@@ -1,0 +1,46 @@
+import ServiceManagement
+import SwiftUI
+
+struct SettingsView: View {
+    @Bindable var wallpaper: Wallpaper
+    @State private var loginItem = LoginItem()
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Second time zone") {
+                    SecondZonePicker(selection: $wallpaper.settings.secondTimeZoneIdentifier)
+                        .fixedSize()
+                }
+            } footer: {
+                Text("The bezel turns so that the green hand shows the time there.")
+            }
+            Section("Wallpaper") {
+                Toggle("Show as wallpaper", isOn: $wallpaper.isOn)
+                Toggle("Show time and date", isOn: $wallpaper.settings.showsClock)
+                    .disabled(!wallpaper.isOn)
+                Toggle("Show in menu bar", isOn: $wallpaper.showsMenuBarItem)
+                    .disabled(!wallpaper.isOn)
+                Toggle("Open at login", isOn: $loginItem.isOn)
+                if loginItem.needsApproval {
+                    LabeledContent("GMT Master is turned off in Login Items.") {
+                        Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                }
+            }
+            Section("Screen Saver") {
+                LabeledContent("Choose GMT Master in System Settings, under Screen Saver.") {
+                    Button("Open System Settings…") { openURL(SystemSettings.screenSaver) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { loginItem.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginItem.refresh()
+        }
+    }
+}

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The wallpaper's menu for choosing the place whose time the green hand reads on the bezel; nil leaves the bezel at 12.
+/// The app's menu for choosing the place whose time the green hand reads on the bezel; nil leaves the bezel at 12.
 struct SecondZonePicker: View {
     @Binding var selection: String?
 
@@ -25,7 +25,7 @@ struct SecondZonePicker: View {
                 }
             }
         } label: {
-            Text("Second Time Zone: \(Place(identifier: selection)?.name ?? "None")")
+            Text(Place(identifier: selection)?.name ?? String(localized: "None"))
         }
     }
 }

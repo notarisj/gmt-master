@@ -49,6 +49,11 @@ struct Framing {
         return rotation(pose.yaw, [0, 1, 0]) * rotation(-pose.pitch, [1, 0, 0]) * rotation(pose.roll, [0, 0, 1])
     }
 
+    init(distance: Double, shift: SIMD2<Double>) {
+        self.distance = distance
+        self.shift = shift
+    }
+
     /// - Parameter poses: the camera at moments through the time the clock shows.
     init(poses: [CameraPose], side: Shot.Side, layout: ScreenLayout) {
         // Which way the watch lies from the middle: left or right, up or down.

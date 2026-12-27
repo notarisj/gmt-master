@@ -12,6 +12,11 @@ final class Wallpaper {
         }
     }
 
+    /// Whether its item is in the menu bar while it's on.
+    var showsMenuBarItem: Bool {
+        didSet { UserDefaults.standard.set(showsMenuBarItem, forKey: Self.showsMenuBarItemKey) }
+    }
+
     var settings: SaverSettings {
         didSet {
             settings.save(to: .standard)
@@ -20,11 +25,13 @@ final class Wallpaper {
     }
 
     private static let isOnKey = "ShowsWallpaper"
+    private static let showsMenuBarItemKey = "ShowsMenuBarItem"
     @ObservationIgnored private var windows: [WallpaperWindow] = []
     @ObservationIgnored private var displaysAreAsleep = false
 
     init() {
         isOn = UserDefaults.standard.bool(forKey: Self.isOnKey)
+        showsMenuBarItem = UserDefaults.standard.object(forKey: Self.showsMenuBarItemKey) as? Bool ?? true
         settings = .load(from: .standard)
 
         NotificationCenter.default.addObserver(
@@ -102,7 +109,7 @@ final class WallpaperWindow: NSWindow {
 
     func end() {
         NotificationCenter.default.removeObserver(self)
-        picture.stop()
+        picture.unload()
         close()
     }
 }

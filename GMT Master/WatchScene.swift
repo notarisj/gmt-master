@@ -195,6 +195,15 @@ final class WatchScene {
     }
 }
 
+extension Bundle {
+    /// One of the watch's files. The screen saver has them; the app that contains it uses the same ones.
+    func resource(_ name: String, withExtension type: String) -> URL? {
+        if let url = url(forResource: name, withExtension: type) { return url }
+        return builtInPlugInsURL.flatMap { Bundle(url: $0.appending(path: "GMT Master Screen Saver.appex")) }?
+            .url(forResource: name, withExtension: type)
+    }
+}
+
 /// A copy of the model that belongs to this process alone.
 ///
 /// The system's screen saver process may run for days, and RealityKit remembers files by their path. If an update
@@ -206,7 +215,7 @@ enum ModelFile {
     static func url(from bundle: Bundle) throws -> URL {
         let files = FileManager.default
         if let copy, files.fileExists(atPath: copy.path) { return copy }
-        guard let original = bundle.url(forResource: "Rolex", withExtension: "reality") else {
+        guard let original = bundle.resource("Rolex", withExtension: "reality") else {
             throw CocoaError(.fileNoSuchFile)
         }
         let folder = files.temporaryDirectory.appending(path: "GMT Master Model", directoryHint: .isDirectory)

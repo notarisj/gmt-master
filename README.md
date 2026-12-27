@@ -1,6 +1,6 @@
 # GMT Master
 
-A 3D GMT watch for the Mac, as a screen saver, with a live wallpaper to go with it. It shows the real time, date and a second time zone, and is drawn live with RealityKit.
+A 3D GMT watch for the Mac: a screen saver, an app to turn the watch round in, and a live wallpaper. It shows the real time, date and a second time zone, and is drawn live with RealityKit.
 
 ![The watch beside the time, the date and the time in New York](docs/images/screensaver.jpg)
 
@@ -25,32 +25,44 @@ A 3D GMT watch for the Mac, as a screen saver, with a live wallpaper to go with 
 
 <img src="docs/images/portrait.jpg" width="300" alt="The watch above the clock on a portrait screen">
 
-## Install the screen saver
+## Install
 
-Needs macOS 26 or later.
+Needs macOS 26 or later. There are two downloads in [Releases](../../releases). Install one of them:
+
+- **GMT-Master**: the app with the watch in a window and the wallpaper, and the screen saver.
+- **GMT-Master-Screen-Saver**: only the screen saver.
 
 1. Quit System Settings if it's open.
-2. Download the zip from [Releases](../../releases) and double-click it.
+2. Download the zip you want and double-click it.
 3. Drag **GMT Master** to your **Applications** folder and open it once.
 4. In **System Settings › Wallpaper**, click **Screen Saver…** and choose **GMT Master**. It's under **Other**.
 
-The screen saver is part of the app, so keep the app. It doesn't need to be running.
+macOS only finds a screen saver of this kind inside an app, so both downloads are apps. Keep the app; it doesn't need to be open. To change from one to the other, replace it.
 
 If you have version 2, move the old **GMT Master.saver** from `~/Library/Screen Savers` to the Trash, or GMT Master is listed twice. Set your Options again, as they aren't carried over.
 
 Click **Options…** to show or hide the time and date, and to choose the second time zone.
 
+## The app
+
+Open **GMT Master** (not in the screen saver only download) to look at the watch in a window. It keeps the time while you do.
+
+- **Turn it:** drag, or use the arrow keys. Double-click to put it back.
+- **Zoom:** pinch, scroll, or press ⌘+ and ⌘−.
+- **Turn the bezel:** drag it round. It has 24 clicks, as on the real one.
+- **See it glow:** click the light bulb, or press ⌘L.
+
 ## The wallpaper
 
-While the app is open it has a clock in the menu bar. Choose **Show as Wallpaper** there to have the same scene behind your desktop icons. Turning it off, or quitting the app, brings your own wallpaper back.
+Turn on **Show as wallpaper** in **GMT Master › Settings…** to have the same scene behind your desktop icons. A clock in the menu bar shows that it's on, and it goes on after you close the window. Turning it off, or quitting the app, brings your own wallpaper back.
 
 ## Build
 
-Open `GMT Master.xcodeproj` in Xcode (made with Xcode 27.3) and build the `GMT Master` scheme. It makes `GMT Master.app`, with the screen saver inside.
+Open `GMT Master.xcodeproj` in Xcode (made with Xcode 27.3) and build the `GMT Master` scheme. It makes `GMT Master.app`, with the screen saver inside. The `GMT Master Screen Saver Only` scheme makes the one without the window and the wallpaper.
 
 The screen saver is an app extension of the same kind as Apple's own, such as Word of the Day. An older `.saver` bundle can't show its Options reliably on macOS 27. Apple hasn't documented this kind of extension for other developers, so a macOS update could change how it works, and it can't go in the Mac App Store. The few classes it needs are declared in `ScreenSaverExtension.h`.
 
-To make a signed and notarized zip in `dist.noindex/`, with a Developer ID certificate and a saved `notarytool` profile:
+To make signed and notarized zips of both in `dist.noindex/`, with a Developer ID certificate and a saved `notarytool` profile:
 
 ```sh
 NOTARY_PROFILE=<your profile> Tools/release.sh
@@ -73,7 +85,8 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/Stage.swift` | Shares the watch and clock out between displays |
 | `GMT Master/ClockOverlay.swift` | The time and date text |
 | `GMT Master/Rolex.rkassets` | The 3D model |
-| `GMT Master Wallpaper/` | The app: the menu bar item and the wallpaper |
+| `GMT Master App/` | The app: its window, Settings and the wallpaper |
+| `GMT Master Screen Saver Only/` | The app that holds only the screen saver |
 | `Tools/` | The release script, and the script that makes the date numerals' font |
 
 See the [changelog](CHANGELOG.md) for what changed in each version.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1 (28 December 2026)
+
+- GMT Master has a window with the watch in it. Drag to turn it round, pinch or scroll to zoom in, and drag the bezel to turn it click by click. The lights can be turned off to see the markers glow.
+- The wallpaper, the second time zone and Open at login are in Settings. The menu bar item shows only while the wallpaper is on.
+- The screen saver can be downloaded on its own, without the window and the wallpaper.
+- The download is about half the size: the app and the screen saver share one copy of the watch.
+
 ## 3.0 (27 December 2026)
 
 - The screen saver is now an app extension, the kind Apple's own screen savers are, inside **GMT Master.app**. It replaces the `.saver` file, which should be removed. Options have to be set once again.
