@@ -1,68 +1,106 @@
 import ScreenSaver
 import SwiftUI
-import CoreText
 
+/// The screen saver.
 @objc(GMT_MasterView)
 final class GMT_MasterView: ScreenSaverView {
+    private let watchView: WatchClockView
+    private var optionsWindow: NSWindow?
 
-    // Held for the screen saver's lifetime. ScreenSaverEngine's window never becomes key/main
-    // and the process is never the "active app," so without this the system treats it as
-    // background and applies App Nap-style scheduling throttling to our render-driving timers —
-    // the GPU is idle, but our own update loop gets coarse, low-priority scheduling, which shows
-    // up as visibly uneven frame pacing rather than a flat low cap. A standalone app window is
-    // always key/active, so it never hits this path.
-    private var activityToken: NSObjectProtocol?
+    private var activity: NSObjectProtocol?
+    private var pendingExit: DispatchWorkItem?
 
     override init?(frame: NSRect, isPreview: Bool) {
+        watchView = WatchClockView(frame: NSRect(origin: .zero, size: frame.size), settings: .load(from: Self.defaults))
         super.init(frame: frame, isPreview: isPreview)
-        // legacyScreenSaver paces the whole hosted window off this property, even though our
-        // content is SwiftUI/Metal-driven and never calls animateOneFrame/draw(_:). Left unset,
-        // its modern default is far below the documented 1/30s, which is the likely source of
-        // the ~5fps ceiling.
-        animationTimeInterval = 1.0 / 60.0
-        registerFont()
-        let hosting = NSHostingView(rootView: ContentView())
-        hosting.frame = bounds
-        hosting.autoresizingMask = [.width, .height]
-        addSubview(hosting)
+        // The watch draws itself with a display link; there is nothing for animateOneFrame to do.
+        animationTimeInterval = 1
 
-        activityToken = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated, .idleSystemSleepDisabled, .automaticTerminationDisabled, .suddenTerminationDisabled],
-            reason: "Screen saver rendering must not be App Nap throttled"
+        watchView.autoresizingMask = [.width, .height]
+        addSubview(watchView)
+
+        // The system's host process outlives the screen saver and keeps the old view running unseen,
+        // so listen for the end ourselves.
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(screenSaverWillStop),
+            name: Notification.Name("com.apple.screensaver.willstop"), object: nil
         )
-
-        // legacyScreenSaver.appex on Sonoma+ never tears down the old instance when the
-        // saver is dismissed — it just keeps animating it invisibly in the background and
-        // spins up a fresh one on the next activation. Those orphaned instances pile up and
-        // fight the live one for the GPU, which is why FPS degrades over time as a screensaver
-        // (and never reproduces in a standalone app, which has no such lifecycle). Forcing the
-        // process to exit on the stop notification is the documented workaround.
-        if !isPreview {
-            DistributedNotificationCenter.default().addObserver(
-                self, selector: #selector(willStop),
-                name: Notification.Name("com.apple.screensaver.willstop"), object: nil
-            )
-        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    override var hasConfigureSheet: Bool { false }
-    override var configureSheet: NSWindow? { nil }
-
-    @objc private func willStop(_ note: Notification) {
-        // Slight delay: macOS can briefly relaunch the process mid-dismissal; exiting
-        // immediately races that and the saver fails to reappear next time.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            exit(0)
-        }
+    deinit {
+        DistributedNotificationCenter.default().removeObserver(self)
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
     }
-}
 
-private func registerFont() {
-    guard let url = Bundle(for: GMT_MasterView.self)
-        .url(forResource: "Egyptian 505 Regular", withExtension: "otf") else { return }
-    var error: Unmanaged<CFError>?
-    CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error)
+    // MARK: - Running
+
+    override func startAnimation() {
+        super.startAnimation()
+        pendingExit?.cancel()
+        pendingExit = nil
+        if activity == nil {
+            // The host is never the active app, so without this App Nap slows the drawing down.
+            // The Mac may still go to sleep on its own.
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Drawing the screen saver"
+            )
+        }
+        watchView.start()
+    }
+
+    override func stopAnimation() {
+        super.stopAnimation()
+        watchView.stop()
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
+    }
+
+    override func draw(_ rect: NSRect) {
+        NSColor.black.setFill()
+        rect.fill()
+    }
+
+    @objc private func screenSaverWillStop(_ notification: Notification) {
+        // The preview in System Settings lives on.
+        guard !isPreview else { return }
+        stopAnimation()
+        // Without this, each activation leaves another copy of the saver in memory. The delay lets the system
+        // finish dismissing it, and starting again in the meantime cancels it.
+        let exitHost = DispatchWorkItem { exit(0) }
+        pendingExit = exitHost
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: exitHost)
+    }
+
+    // MARK: - Options
+
+    /// Where the system's screen saver process keeps a saver's settings.
+    private static var defaults: UserDefaults? { ScreenSaverDefaults(forModuleWithName: "com.notaris.GMT-Master") }
+
+    override var hasConfigureSheet: Bool { true }
+
+    override var configureSheet: NSWindow? {
+        let options = OptionsView(settings: .load(from: Self.defaults)) { [weak self] newSettings in
+            self?.closeOptions(saving: newSettings)
+        }
+        let content = NSHostingView(rootView: options)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: content.fittingSize), styleMask: [.titled],
+                              backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = content
+        optionsWindow = window
+        return window
+    }
+
+    private func closeOptions(saving newSettings: SaverSettings?) {
+        if let newSettings {
+            newSettings.save(to: Self.defaults)
+            watchView.settings = newSettings
+        }
+        guard let window = optionsWindow else { return }
+        if let parent = window.sheetParent { parent.endSheet(window) } else { window.close() }
+        optionsWindow = nil
+    }
 }
