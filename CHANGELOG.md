@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.0 (27 December 2026)
+
+- The screen saver is now an app extension, the kind Apple's own screen savers are, inside **GMT Master.app**. It replaces the `.saver` file, which should be removed. Options have to be set once again.
+- Options is the system's own sheet. It opens every time, also after the Screen Saver panel has been closed and reopened. The replacement window from 2.6.7 is gone.
+- The time zones in Options are standard Mac lists.
+- The preview in System Settings no longer freezes when the screen saver ends while the panel is open.
+- The clock no longer ends up behind the watch when the number of displays changes in the middle of a shot.
+- Less work while the seconds hand passes under the lens.
+- The memory for the watch is given back a few seconds after the screen saver ends.
+- The wallpaper app and the screen saver are one app, and the wallpaper is off until you turn it on.
+- Known problem in macOS 27: after a new time is chosen under Start Screen Saver, the panel can stop taking clicks until System Settings is reopened. It happens with Apple's own screen savers too.
+
 ## 2.6.7 (27 December 2026)
 
 - Options opens again after the Screen Saver panel has been closed and reopened. macOS 27 doesn't show a screen saver's Options again once the Screen Saver panel has been closed and reopened, whichever saver it is; when that happens they now open in a window of their own.

@@ -2,7 +2,7 @@ import OSLog
 import ServiceManagement
 import SwiftUI
 
-/// Shows the watch as the desktop, behind the icons, and offers its settings in the menu bar.
+/// Brings the screen saver with it, for System Settings to list. On its own it shows the watch as the desktop, behind the icons, and offers its settings in the menu bar.
 /// Quitting, or turning it off, gives the ordinary wallpaper back; the system's own setting is never changed.
 @main
 struct WallpaperApp: App {
@@ -10,7 +10,7 @@ struct WallpaperApp: App {
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some Scene {
-        MenuBarExtra("GMT Master Wallpaper", systemImage: "clock") {
+        MenuBarExtra("GMT Master", systemImage: "clock") {
             Toggle("Show as Wallpaper", isOn: $wallpaper.isOn)
             Divider()
             Toggle("Show Time and Date", isOn: $wallpaper.settings.showsClock)
@@ -19,7 +19,7 @@ struct WallpaperApp: App {
             Toggle("Open at Login", isOn: $opensAtLogin)
                 .onChange(of: opensAtLogin) { _, isOn in setOpensAtLogin(isOn) }
             Divider()
-            Button("Quit GMT Master Wallpaper") { NSApplication.shared.terminate(nil) }
+            Button("Quit GMT Master") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q")
         }
     }

@@ -21,7 +21,7 @@ final class WatchRenderView: NSView, Performer {
     private var loading: Task<Void, Never>?
 
     private var displayLink: CADisplayLink?
-    private let stage: Stage
+    private let stage = Stage.shared
     private var elapsed = 0.0
     /// Whether the picture is black and can be left alone, while this display shows only the clock.
     private var isBlank = false
@@ -42,8 +42,7 @@ final class WatchRenderView: NSView, Performer {
     /// Enough for a 4K display. Bigger ones are scaled up, rather than spending the GPU on a screen saver.
     private static let maximumPixels = 3_840.0 * 2_160
 
-    init(frame: NSRect, targetFrameRate: Double, stage: Stage) {
-        self.stage = stage
+    init(frame: NSRect, targetFrameRate: Double) {
         self.targetFrameRate = targetFrameRate
         pacing = FramePacing(target: targetFrameRate)
         super.init(frame: frame)
@@ -75,7 +74,7 @@ final class WatchRenderView: NSView, Performer {
 
     // MARK: - Running
 
-    func start(skippingOpening: Bool = false) {
+    func start() {
         load()
         guard displayLink == nil else { return }
         // The Mac may have travelled since.
@@ -92,7 +91,7 @@ final class WatchRenderView: NSView, Performer {
         displayLink = link
         isBlank = false
         updateFrameRate()
-        stage.join(self, skippingOpening: skippingOpening)
+        stage.join(self)
     }
 
     private func updateFrameRate() {

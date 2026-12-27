@@ -1,0 +1,96 @@
+import SwiftUI
+
+/// The sheet behind the Options button in System Settings.
+///
+/// The places are in lists, not a menu: on macOS 27, System Settings can stop taking clicks after a menu closes there.
+struct OptionsView: View {
+    static let size = CGSize(width: 480, height: 420)
+
+    @State private var settings: SaverSettings
+    @State private var region: String?
+    /// The place to go back to when the second time zone is turned off and on again.
+    @State private var lastPlace: String
+    /// Called with the new settings, or nil when cancelled.
+    private let onClose: (SaverSettings?) -> Void
+
+    private static let regions = [(name: Place.greenwich.region, places: [Place.greenwich])] + Place.regions
+
+    init(settings: SaverSettings, onClose: @escaping (SaverSettings?) -> Void) {
+        let place = settings.secondPlace ?? .greenwich
+        _settings = State(initialValue: settings)
+        _region = State(initialValue: place.region)
+        _lastPlace = State(initialValue: place.id)
+        self.onClose = onClose
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Toggle("Show time and date", isOn: $settings.showsClock)
+                Toggle(isOn: hasSecondPlace) {
+                    Text("Second time zone")
+                    Text(settings.secondPlace?.name ?? "None")
+                        .lineLimit(1)
+                }
+            }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .frame(height: 122)
+
+            HStack(spacing: 12) {
+                List(Self.regions, id: \.name, selection: shownRegion) { Text($0.name).listRowSeparator(.hidden) }
+                    .frame(width: 130)
+                    .accessibilityLabel("Region")
+                placeList
+            }
+            .listStyle(.bordered)
+            .padding(.horizontal, 20)
+            .disabled(settings.secondTimeZoneIdentifier == nil)
+            .opacity(settings.secondTimeZoneIdentifier == nil ? 0.5 : 1)
+
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { onClose(nil) }
+                    .keyboardShortcut(.cancelAction)
+                Button("OK") { onClose(settings) }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(20)
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+    }
+
+    private var placeList: some View {
+        ScrollViewReader { scroller in
+            List(Self.regions.first { $0.name == region }?.places ?? [], selection: place) { Text($0.listName).listRowSeparator(.hidden) }
+                .onAppear { if let id = settings.secondTimeZoneIdentifier { scroller.scrollTo(id, anchor: .center) } }
+        }
+        // A new list for each region, so that it starts at the top.
+        .id(region)
+        .accessibilityLabel("Place")
+    }
+
+    // Clicking below the last row clears a list's selection, which here would mean nothing.
+
+    private var shownRegion: Binding<String?> {
+        Binding { region } set: { if let name = $0 { region = name } }
+    }
+
+    private var place: Binding<String?> {
+        Binding {
+            settings.secondTimeZoneIdentifier
+        } set: { id in
+            guard let id else { return }
+            lastPlace = id
+            settings.secondTimeZoneIdentifier = id
+        }
+    }
+
+    private var hasSecondPlace: Binding<Bool> {
+        Binding {
+            settings.secondTimeZoneIdentifier != nil
+        } set: { isOn in
+            settings.secondTimeZoneIdentifier = isOn ? lastPlace : nil
+        }
+    }
+}

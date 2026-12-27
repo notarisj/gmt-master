@@ -24,7 +24,7 @@ final class Wallpaper {
     @ObservationIgnored private var displaysAreAsleep = false
 
     init() {
-        isOn = UserDefaults.standard.object(forKey: Self.isOnKey) as? Bool ?? true
+        isOn = UserDefaults.standard.bool(forKey: Self.isOnKey)
         settings = .load(from: .standard)
 
         NotificationCenter.default.addObserver(

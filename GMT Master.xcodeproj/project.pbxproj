@@ -6,37 +6,66 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		054B5D132FE7C25800C3E635 /* GMT Master Screen Saver.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 054B5CB62FE7C25800C3E635 /* GMT Master Screen Saver.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		054B5D142FE7C25800C3E635 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 054B5CAD2FE7C25800C3E635 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 054B5CB52FE7C25800C3E635;
+			remoteInfo = "GMT Master Screen Saver";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		054B5D112FE7C25800C3E635 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				054B5D132FE7C25800C3E635 /* GMT Master Screen Saver.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
-		054B5CB62FE7C25800C3E635 /* GMT Master.saver */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "GMT Master.saver"; sourceTree = BUILT_PRODUCTS_DIR; };
-		054B5D012FE7C25800C3E635 /* GMT Master Wallpaper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "GMT Master Wallpaper.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		054B5CB62FE7C25800C3E635 /* GMT Master Screen Saver.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "GMT Master Screen Saver.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		054B5D012FE7C25800C3E635 /* GMT Master.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "GMT Master.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		054B5D032FE7C25800C3E635 /* Exceptions for "GMT Master" folder in "GMT Master Wallpaper" target */ = {
+		054B5D032FE7C25800C3E635 /* Exceptions for "GMT Master Screen Saver" folder in "GMT Master Screen Saver" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				GMT_MasterView.swift,
-				OptionsPresenter.swift,
-				OptionsView.swift,
-				thumbnail.png,
-				"thumbnail@2x.png",
+				Info.plist,
 			);
-			target = 054B5D072FE7C25800C3E635 /* GMT Master Wallpaper */;
+			target = 054B5CB52FE7C25800C3E635 /* GMT Master Screen Saver */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		054B5CB82FE7C25800C3E635 /* GMT Master */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				054B5D032FE7C25800C3E635 /* Exceptions for "GMT Master" folder in "GMT Master Wallpaper" target */,
-			);
 			path = "GMT Master";
 			sourceTree = "<group>";
 		};
 		054B5D022FE7C25800C3E635 /* GMT Master Wallpaper */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = "GMT Master Wallpaper";
+			sourceTree = "<group>";
+		};
+		054B5D102FE7C25800C3E635 /* GMT Master Screen Saver */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				054B5D032FE7C25800C3E635 /* Exceptions for "GMT Master Screen Saver" folder in "GMT Master Screen Saver" target */,
+			);
+			path = "GMT Master Screen Saver";
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -63,6 +92,7 @@
 			isa = PBXGroup;
 			children = (
 				054B5CB82FE7C25800C3E635 /* GMT Master */,
+				054B5D102FE7C25800C3E635 /* GMT Master Screen Saver */,
 				054B5D022FE7C25800C3E635 /* GMT Master Wallpaper */,
 				054B5CB72FE7C25800C3E635 /* Products */,
 			);
@@ -71,30 +101,19 @@
 		054B5CB72FE7C25800C3E635 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				054B5CB62FE7C25800C3E635 /* GMT Master.saver */,
-				054B5D012FE7C25800C3E635 /* GMT Master Wallpaper.app */,
+				054B5CB62FE7C25800C3E635 /* GMT Master Screen Saver.appex */,
+				054B5D012FE7C25800C3E635 /* GMT Master.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
-/* Begin PBXHeadersBuildPhase section */
-		054B5CB12FE7C25800C3E635 /* Headers */ = {
-			isa = PBXHeadersBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXHeadersBuildPhase section */
-
 /* Begin PBXNativeTarget section */
-		054B5CB52FE7C25800C3E635 /* GMT Master */ = {
+		054B5CB52FE7C25800C3E635 /* GMT Master Screen Saver */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 054B5CBF2FE7C25800C3E635 /* Build configuration list for PBXNativeTarget "GMT Master" */;
+			buildConfigurationList = 054B5CBF2FE7C25800C3E635 /* Build configuration list for PBXNativeTarget "GMT Master Screen Saver" */;
 			buildPhases = (
-				054B5CB12FE7C25800C3E635 /* Headers */,
 				054B5CB22FE7C25800C3E635 /* Sources */,
 				054B5CB32FE7C25800C3E635 /* Frameworks */,
 				054B5CB42FE7C25800C3E635 /* Resources */,
@@ -105,35 +124,38 @@
 			);
 			fileSystemSynchronizedGroups = (
 				054B5CB82FE7C25800C3E635 /* GMT Master */,
+				054B5D102FE7C25800C3E635 /* GMT Master Screen Saver */,
 			);
-			name = "GMT Master";
+			name = "GMT Master Screen Saver";
 			packageProductDependencies = (
 			);
-			productName = "GMT Master";
-			productReference = 054B5CB62FE7C25800C3E635 /* GMT Master.saver */;
-			productType = "com.apple.product-type.bundle";
+			productName = "GMT Master Screen Saver";
+			productReference = 054B5CB62FE7C25800C3E635 /* GMT Master Screen Saver.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
-		054B5D072FE7C25800C3E635 /* GMT Master Wallpaper */ = {
+		054B5D072FE7C25800C3E635 /* GMT Master */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 054B5D082FE7C25800C3E635 /* Build configuration list for PBXNativeTarget "GMT Master Wallpaper" */;
+			buildConfigurationList = 054B5D082FE7C25800C3E635 /* Build configuration list for PBXNativeTarget "GMT Master" */;
 			buildPhases = (
 				054B5D052FE7C25800C3E635 /* Sources */,
 				054B5D042FE7C25800C3E635 /* Frameworks */,
 				054B5D062FE7C25800C3E635 /* Resources */,
+				054B5D112FE7C25800C3E635 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				054B5D122FE7C25800C3E635 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				054B5CB82FE7C25800C3E635 /* GMT Master */,
 				054B5D022FE7C25800C3E635 /* GMT Master Wallpaper */,
 			);
-			name = "GMT Master Wallpaper";
+			name = "GMT Master";
 			packageProductDependencies = (
 			);
-			productName = "GMT Master Wallpaper";
-			productReference = 054B5D012FE7C25800C3E635 /* GMT Master Wallpaper.app */;
+			productName = "GMT Master";
+			productReference = 054B5D012FE7C25800C3E635 /* GMT Master.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -164,8 +186,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				054B5CB52FE7C25800C3E635 /* GMT Master */,
-				054B5D072FE7C25800C3E635 /* GMT Master Wallpaper */,
+				054B5D072FE7C25800C3E635 /* GMT Master */,
+				054B5CB52FE7C25800C3E635 /* GMT Master Screen Saver */,
 			);
 		};
 /* End PBXProject section */
@@ -203,6 +225,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		054B5D122FE7C25800C3E635 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 054B5CB52FE7C25800C3E635 /* GMT Master Screen Saver */;
+			targetProxy = 054B5D142FE7C25800C3E635 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		054B5CBD2FE7C25800C3E635 /* Debug */ = {
@@ -327,46 +357,56 @@
 		054B5CC02FE7C25800C3E635 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "GMT Master Screen Saver/ScreenSaver.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = NO;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = 77J7879XVY;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSPrincipalClass = GMT_MasterView;
-				INSTALL_PATH = "$(HOME)/Library/Screen Savers";
+				INFOPLIST_FILE = "GMT Master Screen Saver/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "GMT Master";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.6.7;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.notaris.GMT-Master";
+				MARKETING_VERSION = 3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.notaris.GMT-Master.Wallpaper.ScreenSaver";
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "GMT Master Screen Saver/ScreenSaverExtension.h";
 				SWIFT_VERSION = 5;
-				WRAPPER_EXTENSION = saver;
 			};
 			name = Debug;
 		};
 		054B5CC12FE7C25800C3E635 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "GMT Master Screen Saver/ScreenSaver.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = NO;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = 77J7879XVY;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSPrincipalClass = GMT_MasterView;
-				INSTALL_PATH = "$(HOME)/Library/Screen Savers";
+				INFOPLIST_FILE = "GMT Master Screen Saver/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "GMT Master";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.6.7;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.notaris.GMT-Master";
+				MARKETING_VERSION = 3.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.notaris.GMT-Master.Wallpaper.ScreenSaver";
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "GMT Master Screen Saver/ScreenSaverExtension.h";
 				SWIFT_VERSION = 5;
-				WRAPPER_EXTENSION = saver;
 			};
 			name = Release;
 		};
@@ -375,7 +415,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = 77J7879XVY;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -386,7 +426,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.6.7;
+				MARKETING_VERSION = 3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.notaris.GMT-Master.Wallpaper";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -400,7 +440,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = 77J7879XVY;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -411,7 +451,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.6.7;
+				MARKETING_VERSION = 3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.notaris.GMT-Master.Wallpaper";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -432,7 +472,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		054B5CBF2FE7C25800C3E635 /* Build configuration list for PBXNativeTarget "GMT Master" */ = {
+		054B5CBF2FE7C25800C3E635 /* Build configuration list for PBXNativeTarget "GMT Master Screen Saver" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				054B5CC02FE7C25800C3E635 /* Debug */,
@@ -441,7 +481,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		054B5D082FE7C25800C3E635 /* Build configuration list for PBXNativeTarget "GMT Master Wallpaper" */ = {
+		054B5D082FE7C25800C3E635 /* Build configuration list for PBXNativeTarget "GMT Master" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				054B5D092FE7C25800C3E635 /* Debug */,

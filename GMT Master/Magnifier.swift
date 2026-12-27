@@ -226,7 +226,8 @@ final class Magnifier {
             || abs(drawn.lightAngle - look.lightAngle) > 0.5
             || drawn.lume != look.lume || drawn.day != look.day
             || hands.contains { hand in
-                hand.original.name != "DateWheel" && abs((hand.angle - hand.drawnAngle).remainder(dividingBy: 360)) > 0.02
+                // The seconds hand turns 0.1° in a frame, less than shows, so this draws it in every other one.
+                hand.original.name != "DateWheel" && abs((hand.angle - hand.drawnAngle).remainder(dividingBy: 360)) > 0.15
                     && (isUnderLens(hand.angle) || isUnderLens(hand.drawnAngle))
             }
     }

@@ -10,13 +10,11 @@ final class WatchClockView: NSView {
     private let watchView: WatchRenderView
     private let clock = ClockModel()
 
-    /// - Parameter isAlone: whether to show everything, whatever other displays do, as in a preview.
-    init(frame: NSRect, settings: SaverSettings, targetFrameRate: Double = 60, isAlone: Bool = false) {
+    init(frame: NSRect, settings: SaverSettings, targetFrameRate: Double = 60) {
         self.settings = settings
         watchView = WatchRenderView(
             frame: NSRect(origin: .zero, size: frame.size),
-            targetFrameRate: targetFrameRate,
-            stage: isAlone ? Stage() : .shared
+            targetFrameRate: targetFrameRate
         )
         super.init(frame: frame)
 
@@ -34,8 +32,7 @@ final class WatchClockView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    /// - Parameter skippingOpening: whether to begin with the lights already up.
-    func start(skippingOpening: Bool = false) { watchView.start(skippingOpening: skippingOpening) }
+    func start() { watchView.start() }
     func stop() { watchView.stop() }
     /// Lets go of the model and the renderer. Starting again loads them.
     func unload() { watchView.unload() }
@@ -49,10 +46,11 @@ final class WatchClockView: NSView {
 
     private func updateClock(for frame: Frame, content: Content) {
         let isVisible = settings.showsClock && content != .watch && frame.clock > 0.02
-        // Move only while hidden.
-        if !isVisible || !clock.isVisible {
+        // These change in the dark between shots. If a display goes in the middle of one, the watch moves at once,
+        // and the clock has to move with it to stay clear.
+        if content != .watch {
             if clock.side != frame.side { clock.side = frame.side }
-            if content != .watch, clock.content != content { clock.content = content }
+            if clock.content != content { clock.content = content }
         }
         if clock.isVisible != isVisible { clock.isVisible = isVisible }
     }

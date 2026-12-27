@@ -38,14 +38,12 @@ protocol Performer: AnyObject {
 /// Keeps every display on the same timeline.
 @MainActor
 final class Stage {
-    static let shared = Stage(displayCount: { NSScreen.screens.count })
+    static let shared = Stage()
 
     /// Whether everything begins again when a display joins, as when the screen saver starts while System Settings
     /// is showing its preview. Otherwise a display that joins late takes its part at the next shot.
     var restartsWhenJoined = false
 
-    /// How many displays to expect.
-    private let displayCount: () -> Int
     private let performers = NSHashTable<AnyObject>.weakObjects()
     /// The moment, on the display links' clock, at which the timeline began, less any pauses since.
     private var origin: CFTimeInterval = 0
@@ -54,25 +52,19 @@ final class Stage {
     /// The displays the parts are shared out between, from the left.
     private var displays: [CGPoint] = []
     private var castShot: Int?
-    /// Where on the timeline to begin.
-    private var beginning = 0.0
 
-    /// The system opens every window on the main display and moves each to its own about half a second later.
+    /// The displays don't all start at the same moment, and a window may reach its own display a little late.
     /// The opening waits in the dark for them, but not for ever: the screen saver may be on one display only.
     private static let longestWait = 1.5
     /// A display that turns up even later, but within this time, makes the opening start again.
     private static let opening = 10.0
-    /// When the lights are up and the clock is showing.
-    private static let lit = 4.4
 
-    init(displayCount: @escaping () -> Int = { 1 }) { self.displayCount = displayCount }
+    private init() {}
 
     /// Call as a view starts. The timeline begins again when a new one starts on an empty stage.
-    /// - Parameter skippingOpening: whether to begin with the lights up, if it does begin again.
-    func join(_ performer: Performer, skippingOpening: Bool = false) {
+    func join(_ performer: Performer) {
         if restartsWhenJoined || (!performers.contains(performer) && origins.isEmpty) {
             latest = nil
-            beginning = skippingOpening ? Self.lit : 0
         }
         performers.add(performer)
     }
@@ -99,16 +91,16 @@ final class Stage {
         guard elapsed < Self.opening else { return elapsed }
 
         let origins = origins
-        let isWaiting = beginning == 0 && origins.count < displayCount() && timestamp - firstTimestamp < Self.longestWait
+        let isWaiting = origins.count < NSScreen.screens.count && timestamp - firstTimestamp < Self.longestWait
         if isWaiting || !origins.isSubset(of: displays) {
             begin(at: timestamp)
-            return beginning
+            return 0
         }
         return elapsed
     }
 
     private func begin(at timestamp: CFTimeInterval) {
-        origin = timestamp - beginning
+        origin = timestamp
         castShot = nil
     }
 
@@ -122,7 +114,7 @@ final class Stage {
             if origins != displays {
                 displays = origins
                 let places = origins.map { "\(Int($0.x)),\(Int($0.y))" }.joined(separator: " ")
-                Logger.saver.notice("Displays: \(places, privacy: .public) of \(self.displayCount())")
+                Logger.saver.notice("Displays: \(places, privacy: .public) of \(NSScreen.screens.count)")
             }
         }
         guard let place = performer.displayOrigin, let position = displays.firstIndex(of: place) else {
