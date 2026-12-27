@@ -6,6 +6,8 @@ import SwiftUI
 final class ClockModel {
     var side: Shot.Side = .left
     var isVisible = false
+    /// The place the bezel is turned to.
+    var secondPlace: Place?
 }
 
 /// The time and date, on the half of the screen the watch leaves free.
@@ -18,17 +20,15 @@ struct ClockOverlay: View {
             let unit = min(geometry.size.height, geometry.size.width / 1.6)
             TimelineView(.everyMinute) { context in
                 VStack(spacing: unit * 0.024) {
-                    Text(time(context.date, size: unit * 0.115))
-                        .contentTransition(.numericText())
-                        .animation(.smooth(duration: 0.8), value: context.date)
-                        .foregroundStyle(.white.opacity(0.92))
+                    time(context.date, in: .current, size: unit * 0.115)
                     Rectangle()
                         .fill(.white.opacity(0.35))
                         .frame(width: unit * 0.13, height: max(1, unit * 0.001))
-                    Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
-                        .font(ClockFont.text(size: unit * 0.024))
-                        .tracking(unit * 0.003)
-                        .foregroundStyle(.white.opacity(0.62))
+                    date(context.date, in: .current, size: unit * 0.024)
+                    if let place = model.secondPlace, let zone = TimeZone(identifier: place.id) {
+                        secondTime(context.date, place: place, zone: zone, unit: unit)
+                            .padding(.top, unit * 0.05)
+                    }
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -43,9 +43,39 @@ struct ClockOverlay: View {
         }
     }
 
+    /// The place the bezel is turned to, with its own date: it may already be tomorrow there.
+    private func secondTime(_ moment: Date, place: Place, zone: TimeZone, unit: CGFloat) -> some View {
+        VStack(spacing: unit * 0.014) {
+            Text(place.name)
+                .font(ClockFont.text(size: unit * 0.026))
+                .tracking(unit * 0.003)
+                .foregroundStyle(.white.opacity(0.8))
+            time(moment, in: zone, size: unit * 0.056)
+            date(moment, in: zone, size: unit * 0.02)
+        }
+    }
+
+    private func time(_ moment: Date, in zone: TimeZone, size: CGFloat) -> some View {
+        Text(numerals(moment, in: zone, size: size))
+            .contentTransition(.numericText())
+            .animation(.smooth(duration: 0.8), value: moment)
+            .foregroundStyle(.white.opacity(0.92))
+    }
+
+    private func date(_ moment: Date, in zone: TimeZone, size: CGFloat) -> some View {
+        var style = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
+        style.timeZone = zone
+        return Text(moment, format: style)
+            .font(ClockFont.text(size: size))
+            .tracking(size * 0.125)
+            .foregroundStyle(.white.opacity(0.62))
+    }
+
     /// The time in the watch's own numerals. They have no letters, so AM or PM is set small in the text font.
-    private func time(_ date: Date, size: CGFloat) -> AttributedString {
-        var time = date.formatted(.dateTime.hour().minute().attributedStyle)
+    private func numerals(_ date: Date, in zone: TimeZone, size: CGFloat) -> AttributedString {
+        var style = Date.FormatStyle.dateTime.hour().minute()
+        style.timeZone = zone
+        var time = date.formatted(style.attributedStyle)
         time.font = ClockFont.numerals(size: size)
         for run in time.runs where run.dateField == .amPM {
             time[run.range].font = ClockFont.text(size: size * 0.36)

@@ -10,7 +10,10 @@ struct OptionsView: View {
         VStack(spacing: 0) {
             Form {
                 Toggle("Show time and date", isOn: $settings.showsClock)
-                GMTZonePicker(selection: $settings.gmtTimeZoneIdentifier)
+                LabeledContent("Second time zone") {
+                    SecondZonePicker(selection: $settings.secondTimeZoneIdentifier, showsLabel: false)
+                        .fixedSize()
+                }
             }
             .formStyle(.grouped)
 

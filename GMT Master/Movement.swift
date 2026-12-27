@@ -5,7 +5,10 @@ struct DialReading: Equatable {
     var hour: Double
     var minute: Double
     var second: Double
+    /// The green 24-hour hand, which shows home time.
     var gmt: Double
+    /// Where the bezel rests so that the green hand reads the second place's time on it, within half a turn of 12.
+    var bezel: Double
     /// Day of the month, 1...31, shown by the date wheel.
     var day: Int
 }
@@ -22,27 +25,33 @@ enum Movement {
     /// - Parameters:
     ///   - date: the moment to show.
     ///   - setting: seconds by which the hour, minute and 24-hour hands are off, while the watch is being set.
-    ///   - local: the time zone of the hour hand and the date.
-    ///   - gmt: the time zone of the 24-hour hand.
-    static func reading(at date: Date, setting: TimeInterval = 0, local: TimeZone, gmt: TimeZone) -> DialReading {
-        let localTime = clock(at: date, in: local)
-        let gmtTime = clock(at: date, in: gmt)
-        let shownLocal = localTime.secondsOfDay + setting
-        let shownGMT = gmtTime.secondsOfDay + setting
+    ///   - home: the time zone of all the hands and the date.
+    ///   - second: the time zone read on the bezel; nil leaves it at 12.
+    static func reading(at date: Date, setting: TimeInterval = 0, home: TimeZone, second: TimeZone?) -> DialReading {
+        let time = clock(at: date, in: home)
+        let shown = time.secondsOfDay + setting
 
         return DialReading(
-            hour: shownLocal / 43_200 * turn,
-            minute: shownLocal / 3_600 * turn,
-            second: beat(localTime.secondsOfDay.truncatingRemainder(dividingBy: 60)) / 60 * turn,
-            gmt: shownGMT / 86_400 * turn,
-            day: localTime.day
+            hour: shown / 43_200 * turn,
+            minute: shown / 3_600 * turn,
+            second: beat(time.secondsOfDay.truncatingRemainder(dividingBy: 60)) / 60 * turn,
+            gmt: shown / 86_400 * turn,
+            bezel: bezel(at: date, home: home, second: second),
+            day: time.day
         )
     }
 
+    /// Turning the bezel back an hour's worth makes the same hand read an hour more.
+    private static func bezel(at date: Date, home: TimeZone, second: TimeZone?) -> Double {
+        guard let second else { return 0 }
+        let ahead = Double(second.secondsFromGMT(for: date) - home.secondsFromGMT(for: date))
+        return (-ahead / 86_400 * turn).remainder(dividingBy: turn)
+    }
+
     /// How far the hands must travel to go from 10:10, the classic display position, to `date` by the shortest way.
-    static func settingOffset(at date: Date, local: TimeZone) -> TimeInterval {
+    static func settingOffset(at date: Date, home: TimeZone) -> TimeInterval {
         let display = 10.0 * 3_600 + 10 * 60
-        let now = clock(at: date, in: local).secondsOfDay
+        let now = clock(at: date, in: home).secondsOfDay
         return (display - now).remainder(dividingBy: 43_200)
     }
 
@@ -63,6 +72,33 @@ enum Movement {
         let whole = (c.hour ?? 0) * 3_600 + (c.minute ?? 0) * 60 + (c.second ?? 0)
         return (Double(whole) + Double(c.nanosecond ?? 0) / 1e9, c.day ?? 1)
     }
+}
+
+/// Carries the bezel from one resting place to the next by the shorter way, when another place is chosen or
+/// summer time starts or ends.
+struct BezelTurn {
+    static let duration = 1.6
+
+    private var start = 0.0
+    private var travel = 0.0
+    private var target: Double?
+    private var elapsed = 0.0
+
+    /// The angle to show now, `delta` seconds after the last call. The first target is shown at once.
+    mutating func angle(towards newTarget: Double, delta: Double) -> Double {
+        if let target, target != newTarget {
+            start = angle
+            travel = (newTarget - start).remainder(dividingBy: 2 * .pi)
+            elapsed = 0
+        } else if target == nil {
+            start = newTarget
+        }
+        target = newTarget
+        elapsed += delta
+        return angle
+    }
+
+    private var angle: Double { start + travel * Ease.smooth(elapsed / Self.duration) }
 }
 
 enum Ease {

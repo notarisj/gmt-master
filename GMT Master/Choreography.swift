@@ -32,7 +32,7 @@ struct Shot {
     var end: CameraPose
     /// Degrees the camera swings through as the lights come up, before it settles into its slow drift.
     var arrival: Double
-    /// Turns the bezel, click by click, back to its zero position.
+    /// Turns the bezel, click by click, back to where it rests.
     var turnsBezel = false
 }
 
@@ -49,7 +49,7 @@ struct Frame {
     var lume: Double
     /// How far the digital clock has faded in, 0 to 1.
     var clock: Double
-    /// Radians the bezel is away from zero.
+    /// Radians the bezel is away from where it rests.
     var bezel: Double
     /// 1 with the hands at the display position, 0 once they show the time.
     var setting: Double
@@ -139,7 +139,7 @@ struct Choreography {
         return 1 - pow(1 - t, 4)
     }
 
-    /// Twelve of the bezel's 24 clicks, one hour each, slowing down towards zero.
+    /// Twelve of the bezel's 24 clicks, one hour each, slowing down as it gets there.
     private static func bezelAngle(at t: Double) -> Double {
         let clicks = 12.0
         let progress = Ease.smooth(t, from: 7, to: 15) * clicks

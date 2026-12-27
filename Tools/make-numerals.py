@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes "Watch Numerals.ttf" from the date wheel of the watch model, so the clock uses the watch's own digits.
 
-Usage: usdcat rolex.usdz -o rolex.usda && make-numerals.py rolex.usda "Watch Numerals.ttf"
+Usage: usdcat rolex_new.usdz -o rolex_new.usda && make-numerals.py rolex_new.usda "Watch Numerals.ttf"
 
 Digits and spacing come from the numbers 20 to 29 on the wheel. The watch has no colon or full stop; those are drawn
 here, with dots as wide as a digit's stem.
@@ -26,7 +26,7 @@ def read_wheel(path):
             if prim[1] == "GeomSubset":
                 subset = prim[2]
             else:
-                inside, subset = prim[1] == "Mesh" and prim[2] == "Circle", None
+                inside, subset = prim[1] == "Mesh" and prim[2] == "DateWheel_Mesh", None
             continue
         if not inside:
             continue
@@ -34,7 +34,7 @@ def read_wheel(path):
         if text.startswith("point3f[] points"): points = numbers(text)
         elif text.startswith("int[] faceVertexCounts"): counts = numbers(text, int)
         elif text.startswith("int[] faceVertexIndices"): indices = numbers(text, int)
-        elif text.startswith("int[] indices") and subset == "black_dial_001": ink = set(numbers(text, int))
+        elif text.startswith("int[] indices") and subset == "DateWheel_Ink": ink = set(numbers(text, int))
     faces, at = [], 0
     for n, count in enumerate(counts):
         if n in ink:

@@ -20,28 +20,25 @@ final class WatchScene {
     private var shownLume = -1.0
     private var shownDay = 0
 
-    /// A part that turns about the centre of the dial, on top of the rotation it was modelled with.
+    /// A part that turns about the centre of the dial. All are modelled at 12 o'clock, the date wheel at 1.
     @MainActor private struct Hand {
         let entity: Entity
-        let rest: simd_quatf
 
         init(_ name: String, in watch: Entity) throws {
             guard let entity = watch.findEntity(named: name) else { throw WatchSceneError.missingPart(name) }
             self.entity = entity
-            rest = entity.orientation
         }
 
         /// The model's dial faces along its own y axis, so a positive angle is clockwise.
         func turn(to angle: Double) {
             let wrapped = Float(angle.remainder(dividingBy: 2 * .pi))
-            entity.orientation = simd_quatf(angle: wrapped, axis: [0, 1, 0]) * rest
+            entity.orientation = simd_quatf(angle: wrapped, axis: [0, 1, 0])
         }
     }
 
     private struct LumePart {
         let entity: Entity
         let materialIndex: Int
-        let isGreen: Bool
     }
 
     /// The model and studio, read once and shared by every display's copy of the scene.
@@ -72,7 +69,7 @@ final class WatchScene {
         secondHand = try Hand("SecondHand", in: watch)
         gmtHand = try Hand("GmtHand", in: watch)
         bezel = try Hand("Bezel", in: watch)
-        dateWheel = try Hand("DateCircle", in: watch)
+        dateWheel = try Hand("DateWheel", in: watch)
 
         var light = ImageBasedLightComponent(source: .single(environment), intensityExponent: -20)
         light.inheritsRotation = true
@@ -83,11 +80,8 @@ final class WatchScene {
         root.addChild(watch)
         root.addChild(lights)
         root.addChild(camera)
-        dress(watch, isLume: false)
+        dress(watch)
     }
-
-    /// The bezel was modelled with 11 at the top; this brings its triangle to 12 o'clock.
-    private static let bezelZero = 11.0 / 24 * 2 * Double.pi
 
     // MARK: - Every frame
 
@@ -97,7 +91,7 @@ final class WatchScene {
         minuteHand.turn(to: reading.minute)
         secondHand.turn(to: reading.second)
         gmtHand.turn(to: reading.gmt)
-        bezel.turn(to: frame.bezel + Self.bezelZero)
+        bezel.turn(to: reading.bezel + frame.bezel)
         if reading.day != shownDay {
             shownDay = reading.day
             dateWheel.turn(to: Double(reading.day - 1) / 31 * 2 * .pi)
@@ -144,7 +138,7 @@ final class WatchScene {
         for part in lumeParts {
             guard var model = part.entity.components[ModelComponent.self],
                   var material = model.materials[part.materialIndex] as? PhysicallyBasedMaterial else { continue }
-            material.emissiveIntensity = Float(amount) * (part.isGreen ? 0.35 : 1.1)
+            material.emissiveIntensity = Float(amount) * 1.1
             model.materials[part.materialIndex] = material
             part.entity.components.set(model)
         }
@@ -153,28 +147,18 @@ final class WatchScene {
     // MARK: - Materials
 
     /// Replaces the exported placeholder materials, by name, with physical ones, and lights every part from the studio.
-    private func dress(_ entity: Entity, isLume: Bool) {
-        // Applied markers are the SUBD_3 parts; each hand carries its own insert. The rest of the white is printing.
-        let holdsLume = isLume || entity.name.hasPrefix("SUBD_3_") || entity.name.hasSuffix("Hand")
-
+    private func dress(_ entity: Entity) {
         if var model = entity.components[ModelComponent.self] {
             model.materials = model.materials.enumerated().map { index, original in
                 let name = (original as? PhysicallyBasedMaterial)?.name ?? ""
-                if name == "White", holdsLume {
-                    lumeParts.append(LumePart(entity: entity, materialIndex: index, isGreen: false))
-                    return Finish.lume
-                }
-                // The line of print reading GMT-MASTER II is green on the watch with the green hand.
-                if entity.name == Self.modelNamePrint { return Finish.greenPrint }
+                if name == "Lume" { lumeParts.append(LumePart(entity: entity, materialIndex: index)) }
                 return Finish.named(name) ?? original
             }
             entity.components.set(model)
             entity.components.set(ImageBasedLightReceiverComponent(imageBasedLight: lights))
         }
-        for child in entity.children { dress(child, isLume: holdsLume) }
+        for child in entity.children { dress(child) }
     }
-
-    private static let modelNamePrint = "Mesh_015"
 }
 
 enum WatchSceneError: LocalizedError {
@@ -191,17 +175,18 @@ enum WatchSceneError: LocalizedError {
 private enum Finish {
     static func named(_ name: String) -> PhysicallyBasedMaterial? {
         switch name {
-        case "Gold_Rose_Clean": polishedSteel
-        case "Gold_Rose_Clean_scretch": brushedSteel
-        case "Gold_Rose_Clean_001": platinum
-        case "black_basel", "red": ceramic
-        case "black_dial": dial
-        case "GreenHand": green
-        case "White": print
-        case "wheel_white": dateWheel
-        case "black_dial_001": dateInk
-        case "Material__2125666264": innerRing
-        case "Glass", "Glass_Clear": sapphire
+        case "Steel_Polished": polishedSteel
+        case "Steel_Brushed": brushedSteel
+        case "Platinum": platinum
+        case "Ceramic_Black": ceramic
+        case "Dial_Black": dial
+        case "Lacquer_Green": green
+        case "Print_White": print
+        case "Lume": lume
+        case "DateWheel_White": dateWheel
+        case "DateWheel_Ink": dateInk
+        case "Rehaut_Steel": innerRing
+        case "Sapphire": sapphire
         default: nil
         }
     }
@@ -224,7 +209,6 @@ private enum Finish {
     static let dateWheel = make(0.93, 0.93, 0.91, metallic: 0, roughness: 0.6)
     static let dateInk = make(0.02, 0.02, 0.02, metallic: 0, roughness: 0.6)
     static let green = make(0.02, 0.42, 0.18, metallic: 0, roughness: 0.3)
-    static let greenPrint = make(0.05, 0.55, 0.25, metallic: 0, roughness: 0.6)
 
     static let ceramic: PhysicallyBasedMaterial = {
         var material = make(0.03, 0.03, 0.035, metallic: 0, roughness: 0.16)
@@ -233,7 +217,7 @@ private enum Finish {
         return material
     }()
 
-    /// Black lacquer. Low specular: the model's dial has uneven normals that a glossy finish would show.
+    /// Black lacquer, kept matt so the printing stays readable.
     static let dial: PhysicallyBasedMaterial = {
         var material = make(0.012, 0.012, 0.014, metallic: 0, roughness: 0.55)
         material.specular = 0.12

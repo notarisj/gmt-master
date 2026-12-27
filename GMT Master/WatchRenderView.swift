@@ -8,7 +8,8 @@ import RealityKit
 final class WatchRenderView: NSView {
     /// Called for each frame drawn, so the clock can follow the same choreography.
     var onFrame: ((Frame) -> Void)?
-    var gmtTimeZone: TimeZone?
+    /// The time zone read on the bezel; nil leaves it at 12.
+    var secondTimeZone: TimeZone?
 
     private let metalLayer = CAMetalLayer()
     private let choreography: Choreography
@@ -19,6 +20,7 @@ final class WatchRenderView: NSView {
 
     private var displayLink: CADisplayLink?
     private var elapsed = 0.0
+    private var bezelTurn = BezelTurn()
     private var lastTimestamp: CFTimeInterval?
     private var framesInFlight = 0
 
@@ -109,9 +111,10 @@ final class WatchRenderView: NSView {
 
         // Show the time at which this frame will be on screen.
         let date = Date(timeIntervalSinceNow: max(0, link.targetTimestamp - CACurrentMediaTime()))
-        let local = TimeZone.current
-        let setting = frame.setting > 0 ? frame.setting * Movement.settingOffset(at: date, local: local) : 0
-        let reading = Movement.reading(at: date, setting: setting, local: local, gmt: gmtTimeZone ?? local)
+        let home = TimeZone.current
+        let setting = frame.setting > 0 ? frame.setting * Movement.settingOffset(at: date, home: home) : 0
+        var reading = Movement.reading(at: date, setting: setting, home: home, second: secondTimeZone)
+        reading.bezel = bezelTurn.angle(towards: reading.bezel, delta: delta)
         scene.apply(frame, reading: reading, aspect: size.width / size.height)
 
         do {

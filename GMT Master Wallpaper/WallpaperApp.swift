@@ -14,7 +14,7 @@ struct WallpaperApp: App {
             Toggle("Show as Wallpaper", isOn: $wallpaper.isOn)
             Divider()
             Toggle("Show Time and Date", isOn: $wallpaper.settings.showsClock)
-            GMTZonePicker(selection: $wallpaper.settings.gmtTimeZoneIdentifier)
+            SecondZonePicker(selection: $wallpaper.settings.secondTimeZoneIdentifier, showsLabel: true)
             Divider()
             Toggle("Open at Login", isOn: $opensAtLogin)
                 .onChange(of: opensAtLogin) { _, isOn in setOpensAtLogin(isOn) }

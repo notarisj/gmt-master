@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class WatchClockView: NSView {
     var settings: SaverSettings {
-        didSet { watchView.gmtTimeZone = settings.gmtTimeZone }
+        didSet { applySecondPlace() }
     }
 
     private let watchView: WatchRenderView
@@ -26,7 +26,7 @@ final class WatchClockView: NSView {
             view.autoresizingMask = [.width, .height]
             addSubview(view)
         }
-        watchView.gmtTimeZone = settings.gmtTimeZone
+        applySecondPlace()
         watchView.onFrame = { [weak self] frame in self?.updateClock(for: frame) }
     }
 
@@ -35,6 +35,12 @@ final class WatchClockView: NSView {
 
     func start() { watchView.start() }
     func stop() { watchView.stop() }
+
+    private func applySecondPlace() {
+        let place = settings.secondPlace
+        watchView.secondTimeZone = place.flatMap { TimeZone(identifier: $0.id) }
+        clock.secondPlace = place
+    }
 
     private func updateClock(for frame: Frame) {
         let isVisible = settings.showsClock && frame.clock > 0.02
