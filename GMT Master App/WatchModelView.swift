@@ -7,6 +7,7 @@ import RealityKit
 @MainActor
 final class WatchModelView: NSView {
     var settings: SaverSettings
+    var playsBezelSound: Bool
     /// Whether the studio is lit. In the dark the markers glow.
     var isLit = true {
         didSet {
@@ -30,8 +31,10 @@ final class WatchModelView: NSView {
     private var run = 0
     private var checkedMinute = 0
 
+    private let titleBar = TitleBarBackground()
     private var orbit = WatchOrbit()
     private var bezel = BezelGrip()
+    private var bezelClicks = BezelClicks()
     private var secondZoneTurn = BezelTurn()
     /// 0 dark, 1 fully lit. The lights come up as the watch appears.
     private var light = 0.0
@@ -52,8 +55,9 @@ final class WatchModelView: NSView {
     /// How much of the studio's light is left with the lights off.
     private static let darkness = 0.02
 
-    init(settings: SaverSettings) {
+    init(settings: SaverSettings, playsBezelSound: Bool) {
         self.settings = settings
+        self.playsBezelSound = playsBezelSound
         super.init(frame: .zero)
         wantsLayer = true
         metalLayer.device = MTLCreateSystemDefaultDevice()
@@ -62,6 +66,15 @@ final class WatchModelView: NSView {
         metalLayer.isOpaque = true
         metalLayer.backgroundColor = .black
         metalLayer.allowsNextDrawableTimeout = true
+
+        titleBar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(titleBar)
+        NSLayoutConstraint.activate([
+            titleBar.topAnchor.constraint(equalTo: topAnchor),
+            titleBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            titleBar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            titleBar.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+        ])
 
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
@@ -206,6 +219,7 @@ final class WatchModelView: NSView {
         var reading = Movement.reading(at: date, home: .current,
                                        second: settings.secondPlace.flatMap { TimeZone(identifier: $0.id) })
         reading.bezel = secondZoneTurn.angle(towards: reading.bezel, delta: delta)
+        if bezelClicks.hasClicked(at: reading.bezel + bezel.angle), playsBezelSound { BezelSound.shared.play() }
 
         let brightness = leastLight + (1 - leastLight) * Ease.smooth(light)
         let aspect = Double(texture.width) / Double(texture.height)
@@ -275,7 +289,25 @@ final class WatchModelView: NSView {
         orbit.placeOnBezel(place(of: event), aspect: aspect)
     }
 
+    /// Whether it's in the strip at the top, which belongs to the window although the picture goes on under it.
+    private func isInTitleBar(_ event: NSEvent) -> Bool {
+        window.map { event.locationInWindow.y >= $0.contentLayoutRect.maxY } ?? false
+    }
+
+    /// What a double-click on a title bar does is chosen in System Settings, under Desktop & Dock.
+    private func titleBarDoubleClicked() {
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "None": break
+        case "Minimize": window?.performMiniaturize(nil)
+        default: window?.performZoom(nil)
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if isInTitleBar(event) {
+            if event.clickCount == 2 { titleBarDoubleClicked() } else { window?.performDrag(with: event) }
+            return
+        }
         touch()
         if event.clickCount >= 2 {
             resetView(nil)
@@ -308,9 +340,10 @@ final class WatchModelView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard dragPoint != nil else { return }
         if bezel.isHeld {
             bezel.letGo()
-        } else if dragPoint != nil, !reducesMotion, event.timestamp - dragTime < 0.05 {
+        } else if !reducesMotion, event.timestamp - dragTime < 0.05 {
             // Still moving when let go.
             orbit.release(at: dragSpeed)
         }
@@ -342,16 +375,69 @@ final class WatchModelView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate,
+                                                             .activeInKeyWindow, .inVisibleRect],
                                        owner: self))
     }
 
-    override func mouseMoved(with event: NSEvent) { updateCursor(for: event) }
+    override func mouseEntered(with event: NSEvent) { titleBar.isShown = isInTitleBar(event) }
+    override func mouseExited(with event: NSEvent) { titleBar.isShown = false }
+
+    override func mouseMoved(with event: NSEvent) {
+        titleBar.isShown = isInTitleBar(event)
+        updateCursor(for: event)
+    }
+
+    /// The pointer isn't followed while another window is in front.
+    func resignKey() { titleBar.isShown = false }
+
     override func cursorUpdate(with event: NSEvent) { updateCursor(for: event) }
 
     /// A hand over the bezel, which can be taken hold of.
     private func updateCursor(for event: NSEvent) {
-        let isOnBezel = placeOnBezel(of: event).map(BezelGrip.isOnRing) ?? false
+        let isOnBezel = !isInTitleBar(event) && placeOnBezel(of: event).map(BezelGrip.isOnRing) ?? false
         (isOnBezel ? NSCursor.openHand : .arrow).set()
     }
+}
+
+/// The blurred background of a title bar, which appears over the picture while the pointer is there.
+///
+/// The window's own only appears over a scroll view.
+@MainActor
+private final class TitleBarBackground: NSVisualEffectView {
+    var isShown = false {
+        didSet {
+            guard isShown != oldValue else { return }
+            isHidden = false
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.2
+                animator().alphaValue = isShown ? 1 : 0
+            } completionHandler: { [weak self] in
+                // Out of sight it shouldn't blur every frame.
+                MainActor.assumeIsolated {
+                    if let self, !self.isShown { self.isHidden = true }
+                }
+            }
+        }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        material = .headerView
+        blendingMode = .withinWindow
+        alphaValue = 0
+        isHidden = true
+        let line = NSBox()
+        line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(line)
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: trailingAnchor),
+            line.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
 }

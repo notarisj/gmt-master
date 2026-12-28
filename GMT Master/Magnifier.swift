@@ -84,9 +84,8 @@ final class Magnifier {
     static let handNames = ["HourHand", "MinuteHand", "SecondHand", "GmtHand", "DateWheel"]
     /// What else can be seen through the lens.
     private static let partNames = [
-        "Dial_Base_Mesh", "Dial_HourTicks_Mesh", "Dial_MinuteTrack_Mesh", "Dial_Text_OysterPerpetualDate_Mesh",
-        "Marker_02_Frame_Mesh", "Marker_02_Lume_Mesh", "Marker_04_Frame_Mesh", "Marker_04_Lume_Mesh", "Rehaut_Mesh",
-        "Crystal_Glass_Mesh",
+        "Dial_Base_Mesh", "Dial_HourTicks_Mesh", "Dial_Print_Mesh", "Marker_Frames_Mesh", "Marker_Lumes_Mesh",
+        "Rehaut_Mesh", "Crystal_Glass_Mesh",
     ]
 
     /// Copies of what can be seen through the lens, besides the hands.

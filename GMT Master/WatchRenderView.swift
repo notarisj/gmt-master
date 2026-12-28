@@ -9,6 +9,7 @@ final class WatchRenderView: NSView, Performer {
     /// Called for each frame drawn, so the clock can follow the same choreography.
     var onFrame: ((Frame, Content) -> Void)?
     var showsClock = true
+    var playsBezelSound = true
     /// The time zone read on the bezel; nil leaves it at 12.
     var secondTimeZone: TimeZone?
 
@@ -26,6 +27,7 @@ final class WatchRenderView: NSView, Performer {
     /// Whether the picture is black and can be left alone, while this display shows only the clock.
     private var isBlank = false
     private var bezelTurn = BezelTurn()
+    private var bezelClicks = BezelClicks()
     /// Worked out once, as the shortest way changes direction at ten past four.
     private var settingOffset: TimeInterval?
     private var framings: (layout: ScreenLayout, shots: [Framing])?
@@ -131,6 +133,13 @@ final class WatchRenderView: NSView, Performer {
         metalLayer.drawableSize = CGSize(width: 1, height: 1)
     }
 
+    /// Not so for the small preview in System Settings, which is better quiet.
+    private var coversDisplay: Bool {
+        // The system doesn't always say which display a screen saver's window is on.
+        let screens = window?.screen.map { [$0] } ?? NSScreen.screens
+        return screens.contains { bounds.width >= $0.frame.width - 1 && bounds.height >= $0.frame.height * 0.9 }
+    }
+
     var displayOrigin: CGPoint? {
         guard displayLink != nil, let window else { return nil }
         return window.screen?.frame.origin ?? window.frame.origin
@@ -212,6 +221,9 @@ final class WatchRenderView: NSView, Performer {
         }
         var reading = Movement.reading(at: date, setting: setting, home: home, second: secondTimeZone)
         reading.bezel = bezelTurn.angle(towards: reading.bezel, delta: delta)
+        if bezelClicks.hasClicked(at: reading.bezel + frame.bezel), playsBezelSound, frame.light > 0.05, coversDisplay {
+            BezelSound.shared.play()
+        }
         let layout = ScreenLayout(aspect: size.width / size.height, content: role.content)
         let shots = framings.flatMap { $0.layout == layout ? $0.shots : nil } ?? choreography.framings(for: layout)
         framings = (layout, shots)

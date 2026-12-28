@@ -8,6 +8,8 @@ A 3D GMT watch for the Mac: a screen saver, an app to turn the watch round in, a
 
 - **A working watch.** The hands, the date and the 24-hour hand follow your Mac's clock, and the seconds hand sweeps smoothly.
 - **Second time zone.** Choose a place and the bezel turns to it. Read the green hand against the bezel for the hour there.
+- **Lettering to match.** The clock has the same thin digits as the date on the watch, and the words beside it are in a light slab serif made for this app.
+- **The bezel clicks**, with the sound of a real one, as it turns. The sound can be turned off.
 - **Six camera shots** of 45 seconds each, with studio lighting and a fade to black between them.
 - **Several displays.** The watch is on one display and the clock on the other, and they swap every 90 seconds.
 - **Any screen shape**, from ultrawide to portrait. The watch never covers the clock.
@@ -41,7 +43,7 @@ macOS only finds a screen saver of this kind inside an app, so both downloads ar
 
 If you have version 2, move the old **GMT Master.saver** from `~/Library/Screen Savers` to the Trash, or GMT Master is listed twice. Set your Options again, as they aren't carried over.
 
-Click **Options…** to show or hide the time and date, and to choose the second time zone.
+Click **Options…** to show or hide the time and date, to turn the sound of the bezel off, and to choose the second time zone.
 
 ## The app
 
@@ -49,12 +51,12 @@ Open **GMT Master** (not in the screen saver only download) to look at the watch
 
 - **Turn it:** drag, or use the arrow keys. Double-click to put it back.
 - **Zoom:** pinch, scroll, or press ⌘+ and ⌘−.
-- **Turn the bezel:** drag it round. It has 24 clicks, as on the real one.
+- **Turn the bezel:** drag it round. It has 24 clicks, as on the real one, and you can hear them. Settings has a switch for the sound.
 - **See it glow:** click the light bulb, or press ⌘L.
 
 ## The wallpaper
 
-Turn on **Show as wallpaper** in **GMT Master › Settings…** to have the same scene behind your desktop icons. A clock in the menu bar shows that it's on, and it goes on after you close the window. Turning it off, or quitting the app, brings your own wallpaper back.
+Turn on **Show as wallpaper** in **GMT Master › Settings…** to have the same scene behind your desktop icons. A clock in the menu bar shows that it's on, and it goes on after you close the window. The clock and the Dock icon can each be turned off in Settings. Turning it off, or quitting the app, brings your own wallpaper back.
 
 ## Build
 
@@ -81,13 +83,15 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/MeshMerging.swift` | Joins still parts of the model, so that they cost less to draw |
 | `GMT Master/Movement.swift` | Turns the time into hand, date and bezel angles |
 | `GMT Master/Choreography.swift` | The camera shots |
+| `GMT Master/BezelSound.swift` | The click of the bezel |
 | `GMT Master/Framing.swift` | Keeps the watch clear of the clock on every screen shape |
 | `GMT Master/Stage.swift` | Shares the watch and clock out between displays |
 | `GMT Master/ClockOverlay.swift` | The time and date text |
 | `GMT Master/Rolex.rkassets` | The 3D model |
 | `GMT Master App/` | The app: its window, Settings and the wallpaper |
 | `GMT Master Screen Saver Only/` | The app that holds only the screen saver |
-| `Tools/` | The release script, and the script that makes the date numerals' font |
+| `Tools/release.sh` | Makes the downloads |
+| `Tools/make-numerals.py`, `make-text-font.py` | Make the two fonts, Watch Numerals and Zulu Slab. `shapes.py` and `truetype.py` are shared by them |
 
 See the [changelog](CHANGELOG.md) for what changed in each version.
 
@@ -95,4 +99,4 @@ See the [changelog](CHANGELOG.md) for what changed in each version.
 
 This is a personal project. It isn't made, endorsed or approved by Rolex. Rolex and GMT-Master are trademarks of Rolex.
 
-Egyptian 505 is a commercial font and needs its own licence. Keep this repository private while it includes that font and the branded model.
+Both fonts were made for this app. The digits follow the watch's date, and five letters of Zulu Slab its lettering. The bezel's click was cut from someone else's video. Keep this repository private while it includes those and the branded model; its earlier versions also include Egyptian 505, a commercial font.

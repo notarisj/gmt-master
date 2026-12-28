@@ -92,7 +92,8 @@ struct ClockOverlay: View {
 enum ClockFont {
     /// The digits of the watch's date wheel, taken from the model by Tools/make-numerals.py.
     private static let numeralsName = register("Watch Numerals", type: "ttf", postScriptName: "WatchNumerals-Regular")
-    private static let textName = register("Egyptian 505 Regular", type: "otf", postScriptName: "Egyptian505BT-Roman")
+    /// The letters around them, drawn for this app by Tools/make-text-font.py.
+    private static let textName = register("Zulu Slab", type: "ttf", postScriptName: "ZuluSlab-Regular")
 
     static func numerals(size: CGFloat) -> Font { font(numeralsName, size: size) }
     static func text(size: CGFloat) -> Font { font(textName, size: size) }

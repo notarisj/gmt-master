@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// The places are in lists, not a menu: on macOS 27, System Settings can stop taking clicks after a menu closes there.
 struct OptionsView: View {
-    static let size = CGSize(width: 480, height: 420)
+    static let size = CGSize(width: 480, height: 458)
 
     @State private var settings: SaverSettings
     @State private var region: String?
@@ -27,6 +27,7 @@ struct OptionsView: View {
         VStack(spacing: 0) {
             Form {
                 Toggle("Show time and date", isOn: $settings.showsClock)
+                Toggle("Play bezel sound", isOn: $settings.playsBezelSound)
                 Toggle(isOn: hasSecondPlace) {
                     Text("Second time zone")
                     Text(settings.secondPlace?.name ?? "None")
@@ -35,7 +36,7 @@ struct OptionsView: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(height: 122)
+            .frame(height: 160)
 
             HStack(spacing: 12) {
                 List(Self.regions, id: \.name, selection: shownRegion) { Text($0.name).listRowSeparator(.hidden) }

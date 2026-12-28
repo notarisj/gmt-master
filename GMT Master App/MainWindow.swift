@@ -21,6 +21,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         get { watch.settings }
         set { watch.settings = newValue }
     }
+    var playsBezelSound: Bool {
+        get { watch.playsBezelSound }
+        set { watch.playsBezelSound = newValue }
+    }
 
     private let model: WindowModel
     private let watch: WatchModelView
@@ -28,10 +32,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     private static let lights = NSToolbarItem.Identifier("Lights")
     private static let reset = NSToolbarItem.Identifier("Reset")
 
-    init(model: WindowModel, settings: SaverSettings) {
+    init(model: WindowModel, settings: SaverSettings, playsBezelSound: Bool) {
         self.model = model
         model.isLit = true
-        watch = WatchModelView(settings: settings)
+        watch = WatchModelView(settings: settings, playsBezelSound: playsBezelSound)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 820, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -131,6 +135,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     }
 
     func windowDidBecomeMain(_ notification: Notification) { model.isMain = true }
+    func windowDidResignKey(_ notification: Notification) { watch.resignKey() }
     func windowDidResignMain(_ notification: Notification) { model.isMain = false }
 
     func windowWillClose(_ notification: Notification) {

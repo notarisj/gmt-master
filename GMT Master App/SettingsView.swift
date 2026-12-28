@@ -16,12 +16,20 @@ struct SettingsView: View {
             } footer: {
                 Text("The bezel turns so that the green hand shows the time there.")
             }
+            Section {
+                Toggle("Play bezel sound", isOn: $wallpaper.playsBezelSoundInWindow)
+            } footer: {
+                Text("The bezel clicks as you turn it in the window.")
+            }
             Section("Wallpaper") {
                 Toggle("Show as wallpaper", isOn: $wallpaper.isOn)
-                Toggle("Show time and date", isOn: $wallpaper.settings.showsClock)
-                    .disabled(!wallpaper.isOn)
-                Toggle("Show in menu bar", isOn: $wallpaper.showsMenuBarItem)
-                    .disabled(!wallpaper.isOn)
+                // Not just disabled while it's off: a disabled switch hardly looks different here.
+                if wallpaper.isOn {
+                    Toggle("Show time and date", isOn: $wallpaper.settings.showsClock)
+                    Toggle("Play bezel sound", isOn: $wallpaper.settings.playsBezelSound)
+                    Toggle("Show in menu bar", isOn: $wallpaper.showsMenuBarItem)
+                    Toggle("Show in Dock", isOn: $wallpaper.showsDockIcon)
+                }
                 Toggle("Open at login", isOn: $loginItem.isOn)
                 if loginItem.needsApproval {
                     LabeledContent("GMT Master is turned off in Login Items.") {

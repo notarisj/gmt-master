@@ -77,14 +77,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: MainWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        follow()
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(windowBecameKey), name: NSWindow.didBecomeKeyNotification, object: nil)
         center.addObserver(self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: nil)
         // Opened at login for the wallpaper, not to be looked at.
         let event = NSAppleEventManager.shared().currentAppleEvent
         let isLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-        if isLogin, wallpaper.isOn { NSApp.setActivationPolicy(.accessory) } else { showWindow() }
+        if !(isLogin && wallpaper.isOn) { showWindow() }
+        follow()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -96,33 +96,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !wallpaper.isOn }
 
     func showWindow() {
-        NSApp.setActivationPolicy(.regular)
         if mainWindow == nil {
-            let controller = MainWindowController(model: windowModel, settings: wallpaper.settings)
+            let controller = MainWindowController(model: windowModel, settings: wallpaper.settings,
+                                                  playsBezelSound: wallpaper.playsBezelSoundInWindow)
             controller.onClose = { [weak self] in self?.mainWindow = nil }
             mainWindow = controller
         }
         mainWindow?.showWindow(nil)
+        updateDock()
         NSApp.activate()
     }
 
     // MARK: - The Dock
 
-    // The app is in the Dock while it has a window, be it the watch's or Settings. Without one, the wallpaper goes on by
-    // itself. If there's no wallpaper either, there's nothing left to do.
+    // The app is in the Dock while it has a window, be it the watch's or Settings, unless that's turned off. Without a
+    // window, the wallpaper goes on by itself. If there's no wallpaper either, there's nothing left to do.
+
+    private func updateDock() {
+        let isInDock = !wallpaper.isOn || (wallpaper.showsDockIcon && hasWindow)
+        let policy = isInDock ? NSApplication.ActivationPolicy.regular : .accessory
+        guard NSApp.activationPolicy() != policy else { return }
+        let front = NSApp.keyWindow
+        NSApp.setActivationPolicy(policy)
+        // Leaving the Dock also sends the app to the back.
+        if let front {
+            NSApp.activate()
+            front.makeKeyAndOrderFront(nil)
+        }
+    }
 
     @objc private func windowBecameKey(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, Self.isOrdinary(window),
-              NSApp.activationPolicy() == .accessory else { return }
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
+        if let window = notification.object as? NSWindow, Self.isOrdinary(window) { updateDock() }
     }
 
     @objc private func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, Self.isOrdinary(window), wallpaper.isOn else { return }
         // Once it has closed.
         Task { @MainActor in
-            if wallpaper.isOn, !hasWindow { NSApp.setActivationPolicy(.accessory) }
+            if wallpaper.isOn { updateDock() }
         }
     }
 
@@ -137,9 +148,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         withObservationTracking {
             // Read first, so that it's followed even while there's no window.
             let settings = wallpaper.settings
+            let playsBezelSound = wallpaper.playsBezelSoundInWindow
             mainWindow?.settings = settings
-            // Turned off in the menu bar, with nothing else open.
-            if !wallpaper.isOn, NSApp.activationPolicy() == .accessory, !hasWindow { NSApp.terminate(nil) }
+            mainWindow?.playsBezelSound = playsBezelSound
+            _ = wallpaper.showsDockIcon
+            if !wallpaper.isOn, NSApp.activationPolicy() == .accessory, !hasWindow {
+                // Turned off in the menu bar, with nothing else open.
+                NSApp.terminate(nil)
+            } else {
+                updateDock()
+            }
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }

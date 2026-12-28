@@ -56,7 +56,7 @@ final class WatchScene {
             self.environment = environment
             surroundings = try Magnifier.surroundings(in: watch)
             try watch.mergeStillMeshes(moving: Set(Magnifier.handNames + ["Bezel"]),
-                                       kept: ["Crystal_Cyclops_Mesh", "Dial_HourTicks_Mesh"])
+                                       kept: ["Crystal_Cyclops_Mesh"])
             self.watch = watch
         }
     }
@@ -183,8 +183,6 @@ final class WatchScene {
             model.materials = model.materials.enumerated().map { index, original in
                 let name = (original as? PhysicallyBasedMaterial)?.name ?? ""
                 if name == "Lume" { lumeParts.append(LumePart(entity: entity, materialIndex: index)) }
-                // Modelled in the dial's black, which hides them.
-                if entity.name == "Dial_HourTicks_Mesh" { return Finish.print }
                 if entity.name == "Crystal_Cyclops_Mesh" { return Finish.lens }
                 return Finish.named(name) ?? original
             }

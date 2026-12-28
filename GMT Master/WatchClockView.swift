@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 final class WatchClockView: NSView {
     var settings: SaverSettings {
-        didSet { applySecondPlace() }
+        didSet { applySettings() }
     }
 
     private let watchView: WatchRenderView
@@ -25,7 +25,7 @@ final class WatchClockView: NSView {
             view.autoresizingMask = [.width, .height]
             addSubview(view)
         }
-        applySecondPlace()
+        applySettings()
         watchView.onFrame = { [weak self] frame, content in self?.updateClock(for: frame, content: content) }
     }
 
@@ -37,11 +37,12 @@ final class WatchClockView: NSView {
     /// Lets go of the model and the renderer. Starting again loads them.
     func unload() { watchView.unload() }
 
-    private func applySecondPlace() {
+    private func applySettings() {
         let place = settings.secondPlace
         watchView.secondTimeZone = place.flatMap { TimeZone(identifier: $0.id) }
         clock.secondPlace = place
         watchView.showsClock = settings.showsClock
+        watchView.playsBezelSound = settings.playsBezelSound
     }
 
     private func updateClock(for frame: Frame, content: Content) {
