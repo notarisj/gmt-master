@@ -9,7 +9,7 @@ A 3D GMT watch for the Mac: a screen saver, an app to turn the watch round in, a
 - **A working watch.** The hands, the date and the 24-hour hand follow your Mac's clock, and the seconds hand sweeps smoothly.
 - **Second time zone.** Choose a place and the bezel turns to it. Read the green hand against the bezel for the hour there.
 - **Lettering to match.** The clock has the same thin digits as the date on the watch, and the words beside it are in a light slab serif made for this app.
-- **The bezel clicks**, with the sound of a real one, as it turns. The sound can be turned off.
+- **The bezel clicks** as it turns, like a real one. The sound can be turned off.
 - **Six camera shots** of 45 seconds each, with studio lighting and a fade to black between them.
 - **Several displays.** The watch is on one display and the clock on the other, and they swap every 90 seconds.
 - **Any screen shape**, from ultrawide to portrait. The watch never covers the clock.
@@ -91,6 +91,7 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master App/` | The app: its window, Settings and the wallpaper |
 | `GMT Master Screen Saver Only/` | The app that holds only the screen saver |
 | `Tools/release.sh` | Makes the downloads |
+| `Tools/make-bezel-sound.swift` | Makes the clicks of the bezel |
 | `Tools/make-numerals.py`, `make-text-font.py` | Make the two fonts, Watch Numerals and Zulu Slab. `shapes.py` and `truetype.py` are shared by them |
 
 See the [changelog](CHANGELOG.md) for what changed in each version.
@@ -99,4 +100,4 @@ See the [changelog](CHANGELOG.md) for what changed in each version.
 
 This is a personal project. It isn't made, endorsed or approved by Rolex. Rolex and GMT-Master are trademarks of Rolex.
 
-Both fonts were made for this app. The digits follow the watch's date, and five letters of Zulu Slab its lettering. The bezel's click was cut from someone else's video. Keep this repository private while it includes those and the branded model; its earlier versions also include Egyptian 505, a commercial font.
+Both fonts were made for this app. The digits follow the watch's date, and five letters of Zulu Slab its lettering. The bezel's click is made by a script and contains no recording, but earlier versions of the files here were cut from someone else's video. Keep this repository private while it includes the watch's lettering and the branded model; its earlier versions also include Egyptian 505, a commercial font.

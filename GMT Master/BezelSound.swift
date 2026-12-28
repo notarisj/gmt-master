@@ -2,7 +2,7 @@ import AudioToolbox
 import OSLog
 import QuartzCore
 
-/// The click of the bezel, recorded from a real one.
+/// The click of the bezel, made by Tools/make-bezel-sound.swift to sound like a real one.
 ///
 /// It's a system sound, as those of buttons are: it costs nothing between clicks, and is silent for people who turned
 /// off user interface sound effects in System Settings.
