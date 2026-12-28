@@ -13,6 +13,7 @@ OUT="$ROOT/dist.noindex"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT"
+swift "$ROOT/Tools/seal-model.swift"
 
 release() {
   local scheme="$1" name="$2" build="$WORK/$2"

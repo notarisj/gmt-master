@@ -74,8 +74,8 @@
 				"Bezel Click 2.caf",
 				"Bezel Click 3.caf",
 				"Bezel Click 4.caf",
-				Rolex.rkassets,
 				"Watch Numerals.ttf",
+				Watch.model,
 				"Zulu Slab.ttf",
 			);
 			target = 054B5D072FE7C25800C3E635 /* GMT Master */;

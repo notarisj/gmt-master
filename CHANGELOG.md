@@ -3,6 +3,7 @@
 ## 3.1.1 (28 December 2026)
 
 - The numbers on the date wheel have the thin, wide shapes of the real ones. The model is also about a tenth lighter.
+- The 3D model is encrypted inside the app, and only opened in memory. The app no longer makes a copy of it on disk.
 - The bezel clicks as it turns, with a sound made for this app after that of a real one. The window, the wallpaper and the screen saver each have a Play bezel sound switch. It's quiet if Play user interface sound effects is off in System Settings.
 - The clock has the thin, wide digits of the new date wheel, in place of the bold ones.
 - The date and the places are set in Zulu Slab, a light font made for this app after the lettering on the watch, in place of Egyptian 505. It also has the Polish, Czech, Romanian and Turkish letters that one lacked.

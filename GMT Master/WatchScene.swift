@@ -1,5 +1,5 @@
 import AppKit
-import OSLog
+import CryptoKit
 import RealityKit
 import simd
 
@@ -72,7 +72,7 @@ final class WatchScene {
         let task = loading ?? Task {
             // However it ends, the next start may have to try again.
             defer { loading = nil }
-            async let watch = Entity(contentsOf: ModelFile.url(from: bundle))
+            async let watch = SealedModel.load(from: bundle)
             async let environment = StudioLighting.environment()
             let assets = try await Assets(watch: watch, environment: environment)
             loaded = assets
@@ -202,44 +202,43 @@ extension Bundle {
     }
 }
 
-/// A copy of the model that belongs to this process alone.
-///
-/// The system's screen saver process may run for days, and RealityKit remembers files by their path. If an update
-/// replaced the saver meanwhile, the model could no longer be loaded and the screen stayed black.
-enum ModelFile {
-    @MainActor private static var copy: URL?
+/// The 3D model, encrypted by Tools/seal-model.swift. It's only ever decrypted in memory.
+@MainActor
+private enum SealedModel {
+    /// The system's screen saver process may run for days. Mapped, the file stays readable if an update replaces the saver
+    /// meanwhile, and takes no memory of its own.
+    private static var sealed: Data?
 
-    @MainActor
-    static func url(from bundle: Bundle) throws -> URL {
-        let files = FileManager.default
-        if let copy, files.fileExists(atPath: copy.path) { return copy }
-        guard let original = bundle.resource("Rolex", withExtension: "reality") else {
-            throw CocoaError(.fileNoSuchFile)
+    static func load(from bundle: Bundle) async throws -> Entity {
+        if sealed == nil {
+            guard let url = bundle.resource("Watch", withExtension: "model") else { throw CocoaError(.fileNoSuchFile) }
+            sealed = try Data(contentsOf: url, options: .mappedIfSafe)
         }
-        let folder = files.temporaryDirectory.appending(path: "GMT Master Model", directoryHint: .isDirectory)
-        removeOldCopies(in: folder)
-        do {
-            // Never the same path twice. On the same disk a copy takes no time and no space.
-            let place = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-            try files.createDirectory(at: place, withIntermediateDirectories: true)
-            let url = place.appending(path: original.lastPathComponent)
-            try files.copyItem(at: original, to: url)
-            copy = url
-            return url
-        } catch {
-            Logger.saver.error("Couldn't copy the model: \(error.localizedDescription, privacy: .public)")
-            return original
+        let model = try open(sealed ?? Data())
+        if #available(macOS 27.0, *) {
+            return try await Entity(from: model, contentType: .realityFile)
         }
+        return try await Entity(from: model)
     }
 
-    /// Those of processes that have ended. One still running that needs its copy again makes a new one.
-    private static func removeOldCopies(in folder: URL) {
-        let files = FileManager.default
-        let places = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])
-        for place in places ?? [] {
-            let made = try? place.resourceValues(forKeys: [.creationDateKey]).creationDate
-            if let made, made.timeIntervalSinceNow < -86_400 { try? files.removeItem(at: place) }
+    /// Decrypts block by block into pages that go back to the system as soon as RealityKit has read them. All at once, it
+    /// would leave twice the size of the model behind in the process.
+    private static func open(_ sealed: Data) throws -> Data {
+        let key = SymmetricKey(data: ModelKey.bytes)
+        let blockSize = 65_536, sealedSize = blockSize + 28  // with the nonce and the tag
+        let blocks = (sealed.count + sealedSize - 1) / sealedSize
+        let size = sealed.count - blocks * 28
+        guard size > 0, let pages = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
+              pages != MAP_FAILED else { throw CocoaError(.fileReadCorruptFile) }
+        let model = Data(bytesNoCopy: pages, count: size, deallocator: .unmap)
+        for block in 0..<blocks {
+            let start = sealed.startIndex + block * sealedSize
+            let box = try AES.GCM.SealedBox(combined: sealed[start..<min(start + sealedSize, sealed.endIndex)])
+            // Its number, so that no block can stand in for another.
+            let plain = try AES.GCM.open(box, using: key, authenticating: Data("\(block)".utf8))
+            plain.copyBytes(to: UnsafeMutableRawBufferPointer(start: pages + block * blockSize, count: plain.count))
         }
+        return model
     }
 }
 

@@ -60,6 +60,12 @@ Turn on **Show as wallpaper** in **GMT Master › Settings…** to have the same
 
 ## Build
 
+The 3D model isn't here, as its license doesn't allow it to be passed on. Put your own at `Model/Rolex.rkassets`, a Reality Composer Pro folder whose parts have the names that `WatchScene.swift` and `Magnifier.swift` look for. Then encrypt it for the app, once and after every change to it:
+
+```sh
+swift Tools/seal-model.swift
+```
+
 Open `GMT Master.xcodeproj` in Xcode (made with Xcode 27.3) and build the `GMT Master` scheme. It makes `GMT Master.app`, with the screen saver inside. The `GMT Master Screen Saver Only` scheme makes the one without the window and the wallpaper.
 
 The screen saver is an app extension of the same kind as Apple's own, such as Word of the Day. An older `.saver` bundle can't show its Options reliably on macOS 27. Apple hasn't documented this kind of extension for other developers, so a macOS update could change how it works, and it can't go in the Mac App Store. The few classes it needs are declared in `ScreenSaverExtension.h`.
@@ -87,10 +93,10 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/Framing.swift` | Keeps the watch clear of the clock on every screen shape |
 | `GMT Master/Stage.swift` | Shares the watch and clock out between displays |
 | `GMT Master/ClockOverlay.swift` | The time and date text |
-| `GMT Master/Rolex.rkassets` | The 3D model |
 | `GMT Master App/` | The app: its window, Settings and the wallpaper |
 | `GMT Master Screen Saver Only/` | The app that holds only the screen saver |
 | `Tools/release.sh` | Makes the downloads |
+| `Tools/seal-model.swift` | Encrypts the 3D model for the app |
 | `Tools/make-bezel-sound.swift` | Makes the clicks of the bezel |
 | `Tools/make-numerals.py`, `make-text-font.py` | Make the two fonts, Watch Numerals and Zulu Slab. `shapes.py` and `truetype.py` are shared by them |
 
@@ -100,4 +106,4 @@ See the [changelog](CHANGELOG.md) for what changed in each version.
 
 This is a personal project. It isn't made, endorsed or approved by Rolex. Rolex and GMT-Master are trademarks of Rolex.
 
-Both fonts were made for this app. The digits follow the watch's date, and five letters of Zulu Slab its lettering. The bezel's click is made by a script and contains no recording, but earlier versions of the files here were cut from someone else's video. Keep this repository private while it includes the watch's lettering and the branded model; its earlier versions also include Egyptian 505, a commercial font.
+The code, the two fonts and the sound of the bezel are under the [MIT License](LICENSE). The 3D model, the pictures made from it, and the names and logos of Rolex aren't. The model is based on one that was bought, and may not be taken out of the app, passed on or used on its own.
