@@ -4,11 +4,13 @@
 // Usage: swift Tools/seal-model.swift
 //
 // Reads   Model/Rolex.rkassets         the model
-//         Model/key                    its key, made the first time
+//         Model/parts.bin, detail.bin  smoother parts from Tools/make-detailed-parts.swift, if there are any
+//         Model/key                    their key, made the first time
 // Writes  GMT Master/Watch.model       the encrypted model
+//         GMT Master/WatchParts.model, WatchDetail.model  the encrypted parts
 //         GMT Master/ModelKey.swift    the key, for the app to be built with
 //
-// None of the four belong in a public repository.
+// None of these belong in a public repository.
 import CryptoKit
 import Foundation
 
@@ -50,13 +52,23 @@ guard compiler.terminationStatus == 0, let plain = try? Data(contentsOf: compile
 }
 try files.removeItem(at: work)
 
-// In blocks of 64 KB, each with its number; WatchScene.swift reads them.
-var sealed = Data()
-for (number, start) in stride(from: 0, to: plain.count, by: 65_536).enumerated() {
-    let block = plain[start..<min(start + 65_536, plain.count)]
-    sealed.append(try AES.GCM.seal(block, using: key, authenticating: Data("\(number)".utf8)).combined!)
+/// In blocks of 64 KB, each with its number; WatchScene.swift reads them.
+func seal(_ plain: Data, as name: String) throws {
+    var sealed = Data()
+    for (number, start) in stride(from: 0, to: plain.count, by: 65_536).enumerated() {
+        let block = plain[start..<min(start + 65_536, plain.count)]
+        sealed.append(try AES.GCM.seal(block, using: key, authenticating: Data("\(number)".utf8)).combined!)
+    }
+    try sealed.write(to: root.appending(path: "GMT Master/\(name).model"), options: .atomic)
 }
-try sealed.write(to: root.appending(path: "GMT Master/Watch.model"), options: .atomic)
+try seal(plain, as: "Watch")
+for (file, name) in [("parts", "WatchParts"), ("detail", "WatchDetail")] {
+    let parts = root.appending(path: "Model/\(file).bin")
+    guard files.fileExists(atPath: parts.path) else { continue }
+    let plain = try Data(contentsOf: parts)
+    let size = withUnsafeBytes(of: UInt32(plain.count)) { Data($0) }
+    try seal(size + ((plain as NSData).compressed(using: .lzma) as Data), as: name)
+}
 
 let bytes = key.withUnsafeBytes { Array($0) }.map { String(format: "0x%02x", $0) }
 let source = """

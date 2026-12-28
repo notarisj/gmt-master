@@ -29,13 +29,15 @@ A 3D GMT watch for the Mac: a screen saver, an app to turn the watch round in, a
 
 ## Install
 
-Needs macOS 26 or later. There are two downloads in [Releases](../../releases). Install one of them:
+Needs macOS 26 or later. There are two downloads. Install one of them:
 
-- **GMT-Master**: the app with the watch in a window and the wallpaper, and the screen saver.
-- **GMT-Master-Screen-Saver**: only the screen saver.
+- **[GMT Master](https://github.com/notarisj/gmt-master/releases/latest/download/GMT-Master.zip)**: the app with the watch in a window and the wallpaper, and the screen saver.
+- **[Screen saver only](https://github.com/notarisj/gmt-master/releases/latest/download/GMT-Master-Screen-Saver.zip)**
+
+They're also on the [website](https://notarisj.github.io/gmt-master/download.html), and older ones are in [Releases](../../releases).
 
 1. Quit System Settings if it's open.
-2. Download the zip you want and double-click it.
+2. Double-click the zip you downloaded, if it isn't open yet.
 3. Drag **GMT Master** to your **Applications** folder and open it once.
 4. In **System Settings › Wallpaper**, click **Screen Saver…** and choose **GMT Master**. It's under **Other**.
 
@@ -64,13 +66,17 @@ macOS already sets your Mac's clock over the internet, and the watch follows it.
 
 The server is asked six times, two seconds apart, and the quickest answer counts, as the delay is the only thing there is to be wrong about. That's repeated every ten minutes while the watch is on the screen. If the server doesn't answer, the watch follows your Mac's clock. For a server on your own network, macOS may ask whether GMT Master may find devices there.
 
+## High detail
+
+**High detail**, in Settings, in Options and on the website, draws the metal and the markers with finer edges, which shows when the watch is close. It takes about 65 MB more memory in the app, and a download of 2.6 MB on the website.
+
 ## The website
 
-[notarisj.github.io/gmt-master](https://notarisj.github.io/gmt-master/) shows the same watch in a browser. **Screen Saver** plays the same shots as the app, with the time and date beside the watch. **Watch** is the watch alone, to turn, zoom and click the bezel. Its settings are the app's (the time and date, the bezel sound, how often the view changes, a time server and the second time zone), a switch to dim the lights, and the time zone the watch shows, which is the visitor's own unless they choose another.
+[notarisj.github.io/gmt-master](https://notarisj.github.io/gmt-master/) shows the same watch in a browser. **Screen Saver** plays the same shots as the app, with the time and date beside the watch. **Watch** is the watch alone, to turn, zoom and click the bezel. Its settings are the app's (the time and date, the bezel sound, how often the view changes, High detail, a time server and the second time zone), a switch to dim the lights, and the time zone the watch shows, which is the visitor's own unless they choose another.
 
 On an iPhone or iPad, open it in Safari and choose Share ▸ Add to Home Screen, and it becomes an app of its own, full screen, which also works without a network.
 
-It doesn't trust the clock of the computer it's on. The time comes from the web server, usually to within a few hundredths of a second, and is checked every ten minutes. Nothing is loaded from anywhere else, unless the visitor chooses a time server, and nothing about visitors is kept.
+It doesn't trust the clock of the computer it's on. The time comes from the web server, usually to within a few hundredths of a second, and is checked every ten minutes. Nothing is loaded from anywhere else, unless the visitor chooses a time server, and nothing about visitors is kept. The Download page asks GitHub which version is the latest.
 
 Under **Time server**, visitors can choose Akamai, Cloudflare, time.now or an address of their own.
 
@@ -97,6 +103,13 @@ The 3D model isn't here, as its license doesn't allow it to be passed on. Put yo
 swift Tools/seal-model.swift
 ```
 
+The smoother parts, for both levels of detail, come from the high-poly file the model was bought with. The app works without them, and then has no High detail switch. The website needs them:
+
+```sh
+swiftc -O Tools/make-detailed-parts.swift -o /tmp/make-detailed-parts
+/tmp/make-detailed-parts <high-poly file>.FBX
+```
+
 Open `GMT Master.xcodeproj` in Xcode (made with Xcode 27.3) and build the `GMT Master` scheme. It makes `GMT Master.app`, with the screen saver inside. The `GMT Master Screen Saver Only` scheme makes the one without the window and the wallpaper.
 
 The screen saver is an app extension of the same kind as Apple's own, such as Word of the Day. An older `.saver` bundle can't show its Options reliably on macOS 27. Apple hasn't documented this kind of extension for other developers, so a macOS update could change how it works, and it can't go in the Mac App Store. The few classes it needs are declared in `ScreenSaverExtension.h`.
@@ -116,6 +129,7 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/WatchRenderView.swift` | Draws the scene, frame by frame |
 | `GMT Master/FramePacing.swift` | Picks an even frame rate |
 | `GMT Master/WatchScene.swift`, `StudioLighting.swift` | The model, its materials and the lights |
+| `GMT Master/WatchParts.swift` | The smoother parts, for both levels of detail |
 | `GMT Master/Magnifier.swift` | The glass lens over the date |
 | `GMT Master/MeshMerging.swift` | Joins still parts of the model, so that they cost less to draw |
 | `GMT Master/Movement.swift` | Turns the time into hand, date and bezel angles |
@@ -128,6 +142,7 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master App/` | The app: its window, Settings and the wallpaper |
 | `GMT Master Screen Saver Only/` | The app that holds only the screen saver |
 | `Tools/release.sh` | Makes the downloads |
+| `Tools/make-detailed-parts.swift` | Makes the smoother parts from the high-poly file |
 | `Tools/seal-model.swift` | Encrypts the 3D model for the app |
 | `Website/` | The website: `choreography.js`, `movement.js` and `orbit.js` are translations of the app's own files, and `renderer.js` draws the watch |
 | `Tools/pack-web-model.swift` | Packs and encrypts the 3D model for the website |

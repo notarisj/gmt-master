@@ -1,8 +1,9 @@
 #!/bin/zsh
 # Release builds to send to other people: universal, signed with a Developer ID, notarized, stapled and zipped into
 # dist.noindex. There are two, of which people install one:
-#   GMT-Master-<version>.zip               the app, with the screen saver inside it
-#   GMT-Master-Screen-Saver-<version>.zip  the screen saver on its own, in an app that does nothing else
+#   GMT-Master.zip               the app, with the screen saver inside it
+#   GMT-Master-Screen-Saver.zip  the screen saver on its own, in an app that does nothing else
+# The website's Download buttons get these from the latest release, by these names. Don't change them.
 #
 #   SIGN_IDENTITY="Developer ID Application: …"   optional; any Developer ID in the keychain by default
 #   NOTARY_PROFILE=<notarytool keychain profile>  required to notarize (xcrun notarytool store-credentials);
@@ -26,7 +27,7 @@ release() {
   local app="$build/Build/Products/Release/GMT Master.app"
   test -d "$app/Contents/PlugIns/GMT Master Screen Saver.appex"
   codesign --verify --deep --strict "$app"
-  local zip="$OUT/$name-$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
+  local zip="$OUT/$name"
   rm -f "$zip.zip" "$zip-not-notarized.zip"
 
   if [[ -z "${NOTARY_PROFILE:-}" ]]; then
@@ -39,7 +40,7 @@ release() {
   xcrun stapler staple "$app"
   xcrun stapler validate "$app"
   ditto -c -k --keepParent "$app" "$zip.zip"
-  echo "Released $zip.zip"
+  echo "Released $zip.zip, version $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
 }
 
 release "GMT Master" "GMT-Master"

@@ -13,6 +13,11 @@ final class WatchRenderView: NSView, Performer {
     /// The time zone read on the bezel; nil leaves it at 12.
     var secondTimeZone: TimeZone?
 
+    /// Whether it's drawn with the finer parts.
+    var isDetailed = false {
+        didSet { if isDetailed != oldValue, scene != nil || loading != nil { reload() } }
+    }
+
     /// Seconds each shot lasts, on every display.
     var shotDuration: Double {
         get { stage.shotDuration }
@@ -130,13 +135,17 @@ final class WatchRenderView: NSView, Performer {
     /// Stops, and gives back the memory the model and the renderer take.
     func unload() {
         stop()
-        // The GPU may still be drawing with them. It also makes coming straight back quick.
-        if let scene, let renderer {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { withExtendedLifetime((scene, renderer)) {} }
-        }
+        letGo()
         renderer = nil
         scene = nil
         metalLayer.drawableSize = CGSize(width: 1, height: 1)
+    }
+
+    /// The GPU may still be drawing with them. It also makes coming straight back quick.
+    private func letGo() {
+        if let scene, let renderer {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { withExtendedLifetime((scene, renderer)) {} }
+        }
     }
 
     /// Not so for the small preview in System Settings, which is better quiet.
@@ -152,17 +161,24 @@ final class WatchRenderView: NSView, Performer {
     }
 
     private func load() {
-        guard scene == nil, loading == nil else { return }
-        loading = Task { [weak self] in
+        if scene == nil, loading == nil { reload() }
+    }
+
+    /// What there is goes on being drawn until the other is ready.
+    private func reload() {
+        loading?.cancel()
+        loading = Task { [weak self, isDetailed] in
             do {
-                let scene = try await WatchScene.load(from: Bundle(for: WatchRenderView.self))
+                let scene = try await WatchScene.load(from: Bundle(for: WatchRenderView.self), isDetailed: isDetailed)
                 guard !Task.isCancelled, let self else { return }
                 let renderer = try RealityRenderer()
                 renderer.entities.append(contentsOf: [scene.root])
                 renderer.activeCamera = scene.camera
                 renderer.cameraSettings.colorBackground = .color(CGColor(gray: 0, alpha: 1))
                 renderer.cameraSettings.antialiasing = .multisample4X
+                letGo()
                 self.renderer = renderer
+                isBlank = false
                 self.scene = scene
                 self.loading = nil
             } catch {

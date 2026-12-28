@@ -13,7 +13,7 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 // MARK: - Settings
 
-const settings = { mode: "saver", showsClock: true, playsSound: true, isLit: true, shotDuration: standardShotDuration, followsDevice: true, home: "GMT", hasSecond: false, second: "GMT", timeServer: "" };
+const settings = { mode: "saver", showsClock: true, playsSound: true, isLit: true, shotDuration: standardShotDuration, isDetailed: false, followsDevice: true, home: "GMT", hasSecond: false, second: "GMT", timeServer: "" };
 try {
   const saved = JSON.parse(localStorage.getItem("settings")) ?? {};
   for (const name of Object.keys(settings)) if (typeof saved[name] === typeof settings[name]) settings[name] = saved[name];
@@ -364,6 +364,7 @@ function showZones() {
 function openSettings() {
   find("#shows-clock").checked = settings.showsClock;
   find("#plays-sound").checked = settings.playsSound;
+  find("#is-detailed").checked = settings.isDetailed;
   find("#shot-duration").value = settings.shotDuration;
   showZones();
   showServer(!timeServers.some((server) => server[1] === settings.timeServer));
@@ -408,6 +409,28 @@ function changed(name, value) {
 }
 
 find("#settings-button").addEventListener("click", openSettings);
+const detailNote = find("#detail-note");
+const usualDetailNote = detailNote.textContent;
+
+/// What there is goes on being drawn until the other is here.
+async function useDetail(isDetailed) {
+  changed("isDetailed", isDetailed);
+  detailNote.textContent = isDetailed ? "Loading…" : usualDetailNote;
+  const isWanted = () => settings.isDetailed === isDetailed;
+  try {
+    // Until the first one is here, there is nothing to change. It looks again when it is.
+    if (isReady) await renderer.change(isDetailed ? detailedModel : standardModel, isWanted);
+    if (isWanted()) detailNote.textContent = usualDetailNote;
+  } catch (error) {
+    console.error(error);
+    if (!isWanted()) return;
+    changed("isDetailed", !isDetailed);
+    find("#is-detailed").checked = !isDetailed;
+    detailNote.textContent = "It couldn’t be loaded. Try again later.";
+  }
+}
+
+find("#is-detailed").addEventListener("change", (event) => useDetail(event.target.checked));
 find("#shows-clock").addEventListener("change", (event) => changed("showsClock", event.target.checked));
 find("#plays-sound").addEventListener("change", (event) => changed("playsSound", event.target.checked));
 const durationText = (seconds) => {
@@ -572,15 +595,25 @@ function fail(error) {
   find("#message").hidden = false;
 }
 
+const [standardModel, detailedModel] = ["watch.bin", "watch-detail.bin"];
+
+async function loadWatch() {
+  if (!settings.isDetailed) return renderer.load(standardModel);
+  // Without a network there may be only the other one.
+  return renderer.load(detailedModel).catch(() => renderer.load(standardModel));
+}
+
 async function load() {
   isReady = false;
+  const { isDetailed } = settings;
   try {
-    await Promise.all([renderer.load("watch.bin"), document.fonts.load('10px "Watch Numerals"', "0"), document.fonts.load('10px "Zulu Slab"')]);
+    await Promise.all([loadWatch(), document.fonts.load('10px "Watch Numerals"', "0"), document.fonts.load('10px "Zulu Slab"')]);
     lastFrame = null;
     clock.shown = "";
     isReady = true;
     find("#message").hidden = true;
     wakeControls();
+    if (settings.isDetailed !== isDetailed) useDetail(settings.isDetailed);
   } catch (error) {
     fail(error);
   }

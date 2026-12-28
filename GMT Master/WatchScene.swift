@@ -1,4 +1,5 @@
 import AppKit
+import Compression
 import CryptoKit
 import RealityKit
 import simd
@@ -52,8 +53,9 @@ final class WatchScene {
         let surroundings: [Entity]
         let environment: EnvironmentResource
 
-        init(watch: Entity, environment: EnvironmentResource) throws {
+        init(watch: Entity, parts: WatchParts?, environment: EnvironmentResource) throws {
             self.environment = environment
+            try parts?.apply(to: watch)
             surroundings = try Magnifier.surroundings(in: watch)
             try watch.mergeStillMeshes(moving: Set(Magnifier.handNames + ["Bezel"]),
                                        kept: ["Crystal_Cyclops_Mesh"])
@@ -61,24 +63,33 @@ final class WatchScene {
         }
     }
 
-    private static var loading: Task<Assets, any Error>?
-    /// Kept for as long as some scene uses it.
-    private static weak var loaded: Assets?
+    private struct Loaded {
+        weak var assets: Assets?
+    }
+
+    /// By whether they have the finer parts.
+    private static var loading: [Bool: Task<Assets, any Error>] = [:]
+    /// Kept for as long as some scene uses them.
+    private static var loaded: [Bool: Loaded] = [:]
     private let assets: Assets
 
-    /// - Parameter bundle: the saver's own bundle; `Bundle.main` is the system process hosting it.
-    static func load(from bundle: Bundle) async throws -> WatchScene {
-        if let loaded { return try WatchScene(loaded) }
-        let task = loading ?? Task {
+    /// - Parameters:
+    ///   - bundle: the saver's own bundle; `Bundle.main` is the system process hosting it.
+    ///   - isDetailed: whether with the finer parts, if this build has them.
+    static func load(from bundle: Bundle, isDetailed: Bool) async throws -> WatchScene {
+        let isDetailed = isDetailed && WatchParts.areAvailable(in: bundle, isDetailed: true)
+        if let assets = loaded[isDetailed]?.assets { return try WatchScene(assets) }
+        let task = loading[isDetailed] ?? Task {
             // However it ends, the next start may have to try again.
-            defer { loading = nil }
+            defer { loading[isDetailed] = nil }
             async let watch = SealedModel.load(from: bundle)
+            async let parts = SealedModel.loadParts(from: bundle, isDetailed: isDetailed)
             async let environment = StudioLighting.environment()
-            let assets = try await Assets(watch: watch, environment: environment)
-            loaded = assets
+            let assets = try await Assets(watch: watch, parts: parts, environment: environment)
+            loaded[isDetailed] = Loaded(assets: assets)
             return assets
         }
-        loading = task
+        loading[isDetailed] = task
         let assets = try await task.value
         // Putting a scene together is work too, and the view may have gone by now.
         try Task.checkCancellation()
@@ -207,23 +218,54 @@ extension Bundle {
 private enum SealedModel {
     /// The system's screen saver process may run for days. Mapped, the file stays readable if an update replaces the saver
     /// meanwhile, and takes no memory of its own.
-    private static var sealed: Data?
+    private static var sealed: [String: Data] = [:]
 
     static func load(from bundle: Bundle) async throws -> Entity {
-        if sealed == nil {
-            guard let url = bundle.resource("Watch", withExtension: "model") else { throw CocoaError(.fileNoSuchFile) }
-            sealed = try Data(contentsOf: url, options: .mappedIfSafe)
-        }
-        let model = try open(sealed ?? Data())
+        let model = try open(file("Watch", in: bundle))
         if #available(macOS 27.0, *) {
             return try await Entity(from: model, contentType: .realityFile)
         }
         return try await Entity(from: model)
     }
 
+    /// - Returns: nil if this build has none, and shows the model's own.
+    static func loadParts(from bundle: Bundle, isDetailed: Bool) async throws -> WatchParts? {
+        guard WatchParts.areAvailable(in: bundle, isDetailed: isDetailed) else { return nil }
+        let file = try file(WatchParts.fileName(isDetailed: isDetailed), in: bundle)
+        // Away from the main thread, which may be drawing meanwhile.
+        return try await Task.detached {
+            try WatchParts(unpacked(open(file)))
+        }.value
+    }
+
+    /// NSData can do this too, but leaves several MB behind every time, in a process that may run for days.
+    /// - Parameter packed: how many bytes there will be, and the compressed ones.
+    nonisolated private static func unpacked(_ packed: Data) throws -> Data {
+        guard packed.count > 4 else { throw CocoaError(.fileReadCorruptFile) }
+        let count = Int(packed.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
+        var plain = Data(count: count)
+        let written = plain.withUnsafeMutableBytes { plain in
+            packed.withUnsafeBytes { packed in
+                guard let to = plain.bindMemory(to: UInt8.self).baseAddress,
+                      let from = packed.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return compression_decode_buffer(to, count, from + 4, packed.count - 4, nil, COMPRESSION_LZMA)
+            }
+        }
+        guard written == count else { throw CocoaError(.fileReadCorruptFile) }
+        return plain
+    }
+
+    private static func file(_ name: String, in bundle: Bundle) throws -> Data {
+        if let file = sealed[name] { return file }
+        guard let url = bundle.resource(name, withExtension: "model") else { throw CocoaError(.fileNoSuchFile) }
+        let file = try Data(contentsOf: url, options: .mappedIfSafe)
+        sealed[name] = file
+        return file
+    }
+
     /// Decrypts block by block into pages that go back to the system as soon as RealityKit has read them. All at once, it
     /// would leave twice the size of the model behind in the process.
-    private static func open(_ sealed: Data) throws -> Data {
+    nonisolated private static func open(_ sealed: Data) throws -> Data {
         let key = SymmetricKey(data: ModelKey.bytes)
         let blockSize = 65_536, sealedSize = blockSize + 28  // with the nonce and the tag
         let blocks = (sealed.count + sealedSize - 1) / sealedSize

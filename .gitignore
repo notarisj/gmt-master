@@ -13,6 +13,8 @@ dist.noindex/
 Model/
 Old Model/
 GMT Master/Watch.model
+GMT Master/WatchParts.model
+GMT Master/WatchDetail.model
 GMT Master/ModelKey.swift
 
 # Personal settings
@@ -20,4 +22,5 @@ GMT Master/ModelKey.swift
 
 # What Tools/pack-web-model.swift makes for the website; it goes only to the gh-pages branch
 Website/watch.bin
+Website/watch-detail.bin
 Website/watch-key.js

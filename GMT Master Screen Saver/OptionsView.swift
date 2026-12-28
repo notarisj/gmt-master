@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// The places are in lists and the times in a row of buttons, not in menus: on macOS 27, System Settings can stop taking clicks after a menu closes there.
 struct OptionsView: View {
-    static let size = CGSize(width: 480, height: 580)
+    static let size = CGSize(width: 480, height: 617)
 
     @State private var settings: SaverSettings
     @State private var region: String?
@@ -28,6 +28,9 @@ struct OptionsView: View {
             Form {
                 Toggle("Show time and date", isOn: $settings.showsClock)
                 Toggle("Play bezel sound", isOn: $settings.playsBezelSound)
+                if WatchParts.areAvailable(in: .main, isDetailed: true) {
+                    Toggle("High detail", isOn: $settings.isDetailed)
+                }
                 Picker("Change view every", selection: $settings.shotDuration) {
                     ForEach(SaverSettings.shotDurations, id: \.self) { seconds in
                         Text(Duration.seconds(seconds), format: .units(allowed: [.minutes, .seconds], width: .abbreviated))
@@ -43,7 +46,7 @@ struct OptionsView: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(height: 282)
+            .frame(height: 319)
 
             HStack(spacing: 12) {
                 List(Self.regions, id: \.name, selection: shownRegion) { Text($0.name).listRowSeparator(.hidden) }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3 (28 December 2026)
+
+- The ring round the bezel, the crown and the markers have smooth, rounded edges in place of jagged ones. It costs no more to draw.
+- High detail makes them finer still, and the bracelet too, with some two and a half times the triangles in all. It's off at first. Turn it on in Settings for the window and the wallpaper, in Options for the screen saver, and in the website's Settings.
+- The website has a Download page, with a button for the app and one for only the screen saver. They always get the latest version. The names of the downloads no longer have the version in them.
+
 ## 3.2 (28 December 2026)
 
 - Choose how often the view changes: every 20 or 45 seconds, or every 1, 2 or 5 minutes. The screen saver has it in Options and the wallpaper in Settings, each on its own. The camera moves faster or slower to match.

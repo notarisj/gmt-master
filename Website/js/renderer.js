@@ -279,9 +279,21 @@ export class Renderer {
     this.#build(model);
   }
 
+  /// Shows another version of the model from now on, unless `isWanted` says by then that it's no longer wanted.
+  async change(url, isWanted) {
+    const model = await opened(url);
+    if (!isWanted() || !this.#picture || this.#gl.isContextLost()) return;
+    const old = this.#pieces;
+    this.#unpack(model);
+    for (const { array, buffers } of old) {
+      this.#gl.deleteVertexArray(array);
+      for (const buffer of buffers) this.#gl.deleteBuffer(buffer);
+    }
+    this.#drawn = null;
+  }
+
   #build(model) {
     const gl = this.#gl;
-    this.#pieces = [];
     this.#picture = undefined;
     this.#drawn = null;
     if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) {
@@ -324,6 +336,7 @@ export class Renderer {
     const gl = this.#gl;
     const view = new DataView(buffer);
     const bytes = new Uint8Array(buffer);
+    this.#pieces = [];
     let at = 4;
     for (let n = view.getUint32(0, true); n > 0; n--) {
       const [group, finish, points, corners] = [0, 4, 8, 12].map((i) => view.getUint32(at + i, true));
@@ -336,17 +349,18 @@ export class Renderer {
       at = values(bytes, at, corners, triangles, 1, 0);
 
       const array = gl.createVertexArray();
+      const buffers = [gl.createBuffer(), gl.createBuffer()];
       gl.bindVertexArray(array);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
       gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 3, gl.SHORT, true, 12, 0);
       gl.enableVertexAttribArray(1);
       gl.vertexAttribPointer(1, 2, gl.SHORT, true, 12, 8);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
       gl.bindVertexArray(null);
-      this.#pieces.push({ group, finish: finishes[finish], box, array, corners });
+      this.#pieces.push({ group, finish: finishes[finish], box, array, buffers, corners });
 
       if (group === LENS) {
         const signed = new Int16Array(vertices.buffer);

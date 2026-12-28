@@ -21,8 +21,9 @@ touch "$WORK/.nojekyll"
 
 cd "$WORK"
 # The service worker keeps these, under a name that changes whenever one of them does.
-FILES=(index.html style.css manifest.webmanifest watch.bin watch-key.js js/*.js fonts/* sounds/* images/icon*.png)
-VERSION=$(cat $FILES service-worker.js | shasum -a 256 | cut -c1-12)
+FILES=(index.html download.html style.css manifest.webmanifest watch.bin watch-key.js js/*.js fonts/* sounds/* images/icon*.png images/download-*.jpg)
+# It keeps the finer model only for those who choose it.
+VERSION=$(cat $FILES watch-detail.bin service-worker.js | shasum -a 256 | cut -c1-12)
 sed -i '' -e "s/VERSION/$VERSION/" -e "s|FILES|\"${(j:", ":)FILES}\"|" service-worker.js
 [[ $# -gt 0 ]] && exit
 

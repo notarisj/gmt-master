@@ -21,6 +21,13 @@ struct SettingsView: View {
             } footer: {
                 Text("The name of an NTP server, such as time.apple.com.")
             }
+            if WatchParts.areAvailable(in: .main, isDetailed: true) {
+                Section {
+                    Toggle("High detail", isOn: $wallpaper.settings.isDetailed)
+                } footer: {
+                    Text("Finer edges on the metal, for looking closely. It takes more memory.")
+                }
+            }
             Section {
                 Toggle("Play bezel sound", isOn: $wallpaper.playsBezelSoundInWindow)
             } footer: {

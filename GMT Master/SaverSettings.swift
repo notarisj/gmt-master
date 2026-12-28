@@ -11,6 +11,8 @@ struct SaverSettings: Equatable {
     var shotDuration = Self.standardShotDuration
     /// An NTP server to take the time from; empty for this Mac's clock.
     var timeServer = ""
+    /// Whether the ring, the crown and the bracelet have several times the triangles.
+    var isDetailed = false
 
     static let standardShotDuration = 45
     /// The bezel needs the first 15 seconds of its shot, and the lights go down in the last 4.
@@ -23,6 +25,7 @@ struct SaverSettings: Equatable {
     private static let secondTimeZoneKey = "SecondTimeZone"
     private static let shotDurationKey = "ShotDuration"
     private static let timeServerKey = "TimeServer"
+    private static let isDetailedKey = "HighDetail"
 
     static func load(from defaults: UserDefaults?) -> SaverSettings {
         guard let defaults else { return SaverSettings() }
@@ -32,7 +35,8 @@ struct SaverSettings: Equatable {
             playsBezelSound: defaults.object(forKey: playsBezelSoundKey) as? Bool ?? true,
             secondTimeZoneIdentifier: defaults.string(forKey: secondTimeZoneKey),
             shotDuration: shotDurations.contains(shotDuration) ? shotDuration : standardShotDuration,
-            timeServer: defaults.string(forKey: timeServerKey) ?? ""
+            timeServer: defaults.string(forKey: timeServerKey) ?? "",
+            isDetailed: defaults.bool(forKey: isDetailedKey)
         )
     }
 
@@ -42,5 +46,6 @@ struct SaverSettings: Equatable {
         defaults?.set(secondTimeZoneIdentifier, forKey: Self.secondTimeZoneKey)
         defaults?.set(shotDuration, forKey: Self.shotDurationKey)
         defaults?.set(timeServer.trimmingCharacters(in: .whitespaces), forKey: Self.timeServerKey)
+        defaults?.set(isDetailed, forKey: Self.isDetailedKey)
     }
 }
