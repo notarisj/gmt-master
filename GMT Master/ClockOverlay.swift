@@ -2,11 +2,14 @@ import CoreText
 import SwiftUI
 
 /// What the clock needs from the choreography. Changes a few times a shot, not every frame.
+@MainActor
 @Observable
 final class ClockModel {
     var side: Shot.Side = .left
     var content = Content.watchAndClock
     var isVisible = false
+    /// Changes with the minute.
+    var moment = ExactTime.shared.date()
     /// The place the bezel is turned to.
     var secondPlace: Place?
 }
@@ -21,22 +24,20 @@ struct ClockOverlay: View {
             let layout = ScreenLayout(aspect: geometry.size.width / max(geometry.size.height, 1), content: model.content)
             let centre = layout.clockCentre(side: model.side)
             let unit = layout.clockUnit(in: geometry.size)
-            TimelineView(.everyMinute) { context in
-                VStack(spacing: unit * 0.024) {
-                    time(context.date, in: .current, size: unit * 0.115)
-                    Rectangle()
-                        .fill(.white.opacity(0.35))
-                        .frame(width: unit * 0.13, height: max(1, unit * 0.001))
-                    date(context.date, in: .current, size: unit * 0.024)
-                    if let place = model.secondPlace, let zone = TimeZone(identifier: place.id) {
-                        secondTime(context.date, place: place, zone: zone, unit: unit)
-                            .padding(.top, unit * 0.05)
-                    }
+            VStack(spacing: unit * 0.024) {
+                time(model.moment, in: .current, size: unit * 0.115)
+                Rectangle()
+                    .fill(.white.opacity(0.35))
+                    .frame(width: unit * 0.13, height: max(1, unit * 0.001))
+                date(model.moment, in: .current, size: unit * 0.024)
+                if let place = model.secondPlace, let zone = TimeZone(identifier: place.id) {
+                    secondTime(model.moment, place: place, zone: zone, unit: unit)
+                        .padding(.top, unit * 0.05)
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .accessibilityElement(children: .combine)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .accessibilityElement(children: .combine)
             .frame(width: geometry.size.width * layout.clockWidth)
             // Comes into focus as it appears.
             .opacity(model.isVisible ? 1 : 0)

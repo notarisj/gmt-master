@@ -17,3 +17,7 @@ GMT Master/ModelKey.swift
 
 # Personal settings
 .claude/settings.local.json
+
+# What Tools/pack-web-model.swift makes for the website; it goes only to the gh-pages branch
+Website/watch.bin
+Website/watch-key.js

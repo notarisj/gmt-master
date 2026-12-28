@@ -13,6 +13,12 @@ final class WatchRenderView: NSView, Performer {
     /// The time zone read on the bezel; nil leaves it at 12.
     var secondTimeZone: TimeZone?
 
+    /// Seconds each shot lasts, on every display.
+    var shotDuration: Double {
+        get { stage.shotDuration }
+        set { stage.shotDuration = newValue }
+    }
+
     private let metalLayer = CAMetalLayer()
     private var choreography = Choreography()
     private let targetFrameRate: Double
@@ -180,6 +186,10 @@ final class WatchRenderView: NSView, Performer {
         // The opening waits for the model.
         elapsed = stage.elapsed(at: link.targetTimestamp)
 
+        if choreography.shotDuration != stage.shotDuration {
+            choreography.shotDuration = stage.shotDuration
+            framings = nil
+        }
         let role = stage.role(of: self, at: elapsed, showsClock: showsClock)
         var frame = choreography.frame(at: elapsed, shotOffset: role.shotOffset)
         onFrame?(frame, role.content)
@@ -206,7 +216,7 @@ final class WatchRenderView: NSView, Performer {
         nonisolated(unsafe) let drawable = nextDrawable
 
         // Show the time at which this frame will be on screen.
-        let date = Date(timeIntervalSinceNow: max(0, link.targetTimestamp - CACurrentMediaTime()))
+        let date = ExactTime.shared.date(ahead: max(0, link.targetTimestamp - CACurrentMediaTime()))
         let minute = Int(date.timeIntervalSinceReferenceDate / 60)
         if minute != checkedMinute {
             checkedMinute = minute

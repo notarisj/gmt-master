@@ -17,6 +17,11 @@ struct SettingsView: View {
                 Text("The bezel turns so that the green hand shows the time there.")
             }
             Section {
+                TimeServerField(server: $wallpaper.settings.timeServer)
+            } footer: {
+                Text("The name of an NTP server, such as time.apple.com.")
+            }
+            Section {
                 Toggle("Play bezel sound", isOn: $wallpaper.playsBezelSoundInWindow)
             } footer: {
                 Text("The bezel clicks as you turn it in the window.")
@@ -27,6 +32,11 @@ struct SettingsView: View {
                 if wallpaper.isOn {
                     Toggle("Show time and date", isOn: $wallpaper.settings.showsClock)
                     Toggle("Play bezel sound", isOn: $wallpaper.settings.playsBezelSound)
+                    Picker("Change view every", selection: $wallpaper.settings.shotDuration) {
+                        ForEach(SaverSettings.shotDurations, id: \.self) { seconds in
+                            Text(Duration.seconds(seconds), format: .units(allowed: [.minutes, .seconds], width: .wide))
+                        }
+                    }
                     Toggle("Show in menu bar", isOn: $wallpaper.showsMenuBarItem)
                     Toggle("Show in Dock", isOn: $wallpaper.showsDockIcon)
                 }

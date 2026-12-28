@@ -6,7 +6,7 @@ A 3D GMT watch for the Mac: a screen saver, an app to turn the watch round in, a
 
 ## Features
 
-- **A working watch.** The hands, the date and the 24-hour hand follow your Mac's clock, and the seconds hand sweeps smoothly.
+- **A working watch.** The hands, the date and the 24-hour hand follow your Mac's clock, or a time server you choose, and the seconds hand sweeps smoothly.
 - **Second time zone.** Choose a place and the bezel turns to it. Read the green hand against the bezel for the hour there.
 - **Lettering to match.** The clock has the same thin digits as the date on the watch, and the words beside it are in a light slab serif made for this app.
 - **The bezel clicks** as it turns, like a real one. The sound can be turned off.
@@ -43,7 +43,7 @@ macOS only finds a screen saver of this kind inside an app, so both downloads ar
 
 If you have version 2, move the old **GMT Master.saver** from `~/Library/Screen Savers` to the Trash, or GMT Master is listed twice. Set your Options again, as they aren't carried over.
 
-Click **Options…** to show or hide the time and date, to turn the sound of the bezel off, and to choose the second time zone.
+Click **Options…** to show or hide the time and date, to turn the sound of the bezel off, to choose how often the view changes, to use a time server, and to choose the second time zone.
 
 ## The app
 
@@ -57,6 +57,37 @@ Open **GMT Master** (not in the screen saver only download) to look at the watch
 ## The wallpaper
 
 Turn on **Show as wallpaper** in **GMT Master › Settings…** to have the same scene behind your desktop icons. A clock in the menu bar shows that it's on, and it goes on after you close the window. The clock and the Dock icon can each be turned off in Settings. Turning it off, or quitting the app, brings your own wallpaper back.
+
+## The time
+
+macOS already sets your Mac's clock over the internet, and the watch follows it. To use another time server, type its name under **Time server**, in **Settings** for the window and the wallpaper, and in **Options** for the screen saver. Any NTP server will do, such as `time.apple.com`, `pool.ntp.org` or one of your own, with a port if it isn't 123 (`ntp.example.com:1123`). It says whether the server answers.
+
+The server is asked six times, two seconds apart, and the quickest answer counts, as the delay is the only thing there is to be wrong about. That's repeated every ten minutes while the watch is on the screen. If the server doesn't answer, the watch follows your Mac's clock. For a server on your own network, macOS may ask whether GMT Master may find devices there.
+
+## The website
+
+[notarisj.github.io/gmt-master](https://notarisj.github.io/gmt-master/) shows the same watch in a browser. **Screen Saver** plays the same shots as the app, with the time and date beside the watch. **Watch** is the watch alone, to turn, zoom and click the bezel. Its settings are the app's (the time and date, the bezel sound, how often the view changes, a time server and the second time zone), a switch to dim the lights, and the time zone the watch shows, which is the visitor's own unless they choose another.
+
+On an iPhone or iPad, open it in Safari and choose Share ▸ Add to Home Screen, and it becomes an app of its own, full screen, which also works without a network.
+
+It doesn't trust the clock of the computer it's on. The time comes from the web server, usually to within a few hundredths of a second, and is checked every ten minutes. Nothing is loaded from anywhere else, unless the visitor chooses a time server, and nothing about visitors is kept.
+
+Under **Time server**, visitors can choose Akamai, Cloudflare, time.now or an address of their own.
+
+Browsers can't use NTP, so a time server for the website is an `https` address that answers with the time. It has to let other sites read it, with the header `Access-Control-Allow-Origin: *`. The answer can be:
+
+- the time alone: seconds or milliseconds since 1970, or a date such as `2026-12-28T08:15:09.879Z`
+- JSON with it under a usual name, such as `datetime`, `unixtime` or `timestamp`
+- a line such as `ts=1798445700.123`
+- anything else, if the header `Access-Control-Expose-Headers: Date` lets the page read the server's own `Date`
+
+With milliseconds it's quicker and more exact.
+
+It's plain HTML, CSS and JavaScript in `Website/`, with nothing to install. To publish a change, which needs the 3D model:
+
+```sh
+Tools/publish-website.sh
+```
 
 ## Build
 
@@ -88,6 +119,7 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/Magnifier.swift` | The glass lens over the date |
 | `GMT Master/MeshMerging.swift` | Joins still parts of the model, so that they cost less to draw |
 | `GMT Master/Movement.swift` | Turns the time into hand, date and bezel angles |
+| `GMT Master/ExactTime.swift`, `TimeServer.swift` | The time everything shows, and how a time server is asked for it |
 | `GMT Master/Choreography.swift` | The camera shots |
 | `GMT Master/BezelSound.swift` | The click of the bezel |
 | `GMT Master/Framing.swift` | Keeps the watch clear of the clock on every screen shape |
@@ -97,6 +129,10 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master Screen Saver Only/` | The app that holds only the screen saver |
 | `Tools/release.sh` | Makes the downloads |
 | `Tools/seal-model.swift` | Encrypts the 3D model for the app |
+| `Website/` | The website: `choreography.js`, `movement.js` and `orbit.js` are translations of the app's own files, and `renderer.js` draws the watch |
+| `Tools/pack-web-model.swift` | Packs and encrypts the 3D model for the website |
+| `Tools/make-web-icons.swift` | Makes the website's icons from the app's |
+| `Tools/publish-website.sh` | Puts the website on GitHub Pages |
 | `Tools/make-bezel-sound.swift` | Makes the clicks of the bezel |
 | `Tools/make-numerals.py`, `make-text-font.py` | Make the two fonts, Watch Numerals and Zulu Slab. `shapes.py` and `truetype.py` are shared by them |
 

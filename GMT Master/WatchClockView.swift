@@ -43,7 +43,11 @@ final class WatchClockView: NSView {
         clock.secondPlace = place
         watchView.showsClock = settings.showsClock
         watchView.playsBezelSound = settings.playsBezelSound
+        watchView.shotDuration = Double(settings.shotDuration)
+        ExactTime.shared.server = settings.timeServer.trimmingCharacters(in: .whitespaces)
     }
+
+    private func minute(of date: Date) -> Double { (date.timeIntervalSinceReferenceDate / 60).rounded(.down) }
 
     private func updateClock(for frame: Frame, content: Content) {
         let isVisible = settings.showsClock && content != .watch && frame.clock > 0.02
@@ -53,6 +57,8 @@ final class WatchClockView: NSView {
             if clock.side != frame.side { clock.side = frame.side }
             if clock.content != content { clock.content = content }
         }
+        let moment = ExactTime.shared.date()
+        if minute(of: moment) != minute(of: clock.moment) { clock.moment = moment }
         if clock.isVisible != isVisible { clock.isVisible = isVisible }
     }
 }

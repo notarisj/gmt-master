@@ -44,6 +44,15 @@ final class Stage {
     /// is showing its preview. Otherwise a display that joins late takes its part at the next shot.
     var restartsWhenJoined = false
 
+    /// Seconds each shot lasts. With a new length the lights go out on the current one, and the next begins.
+    var shotDuration = Choreography().shotDuration {
+        didSet {
+            guard shotDuration != oldValue, let latest else { return }
+            let shot = ((latest - origin) / oldValue).rounded(.down)
+            origin = latest - (shot + 1) * shotDuration + Choreography.ending
+        }
+    }
+
     private let performers = NSHashTable<AnyObject>.weakObjects()
     /// The moment, on the display links' clock, at which the timeline began, less any pauses since.
     private var origin: CFTimeInterval = 0
@@ -105,7 +114,7 @@ final class Stage {
     }
 
     func role(of performer: Performer, at elapsed: Double, showsClock: Bool) -> Role {
-        let shot = Int(elapsed / Choreography.shotDuration)
+        let shot = Int(elapsed / shotDuration)
         // The parts change only in the dark between shots, unless a display has gone and taken its part with it.
         let current = origins
         if castShot != shot || !current.isSuperset(of: displays) {

@@ -2,9 +2,9 @@ import SwiftUI
 
 /// The sheet behind the Options button in System Settings.
 ///
-/// The places are in lists, not a menu: on macOS 27, System Settings can stop taking clicks after a menu closes there.
+/// The places are in lists and the times in a row of buttons, not in menus: on macOS 27, System Settings can stop taking clicks after a menu closes there.
 struct OptionsView: View {
-    static let size = CGSize(width: 480, height: 458)
+    static let size = CGSize(width: 480, height: 580)
 
     @State private var settings: SaverSettings
     @State private var region: String?
@@ -28,6 +28,13 @@ struct OptionsView: View {
             Form {
                 Toggle("Show time and date", isOn: $settings.showsClock)
                 Toggle("Play bezel sound", isOn: $settings.playsBezelSound)
+                Picker("Change view every", selection: $settings.shotDuration) {
+                    ForEach(SaverSettings.shotDurations, id: \.self) { seconds in
+                        Text(Duration.seconds(seconds), format: .units(allowed: [.minutes, .seconds], width: .abbreviated))
+                    }
+                }
+                .pickerStyle(.segmented)
+                TimeServerField(server: $settings.timeServer)
                 Toggle(isOn: hasSecondPlace) {
                     Text("Second time zone")
                     Text(settings.secondPlace?.name ?? "None")
@@ -36,7 +43,7 @@ struct OptionsView: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
-            .frame(height: 160)
+            .frame(height: 282)
 
             HStack(spacing: 12) {
                 List(Self.regions, id: \.name, selection: shownRegion) { Text($0.name).listRowSeparator(.hidden) }
@@ -59,6 +66,10 @@ struct OptionsView: View {
             .padding(20)
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        // Only to say whether it answers. The picture is drawn in another process.
+        .onChange(of: settings.timeServer, initial: true) {
+            ExactTime.shared.server = settings.timeServer.trimmingCharacters(in: .whitespaces)
+        }
     }
 
     private var placeList: some View {

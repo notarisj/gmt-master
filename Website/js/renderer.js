@@ -1,0 +1,587 @@
+// Draws the watch with WebGL 2: the app's materials under the app's studio lighting, and its lens over the date.
+import key from "../watch-key.js";
+import { act, dot, inverse, normalize, cross, subtract, length } from "./vector.js";
+import { halfView } from "./choreography.js";
+import { diffuseLight, studio } from "./studio.js";
+
+// In the order of Tools/pack-web-model.swift.
+const [, DIAL, GLASS, LENS, HOUR, MINUTE, SECOND, GMT, BEZEL, DATE_WHEEL] = Array(10).keys();
+
+/// The app's finishes. Colours as in sRGB; `coat` is a layer of clear lacquer.
+const finishes = [
+  { color: [0.76, 0.77, 0.785], metallic: 1, roughness: 0.12 }, // Polished steel
+  { color: [0.62, 0.63, 0.645], metallic: 1, roughness: 0.32 }, // Brushed steel
+  { color: [0.86, 0.86, 0.85], metallic: 1, roughness: 0.38 }, // Platinum
+  { color: [0.03, 0.03, 0.035], metallic: 0, roughness: 0.16, coat: 1 }, // Black ceramic
+  { color: [0.012, 0.012, 0.014], metallic: 0, roughness: 0.55, specular: 0.12 }, // The dial's black lacquer
+  { color: [0.02, 0.42, 0.18], metallic: 0, roughness: 0.3 }, // Green lacquer
+  { color: [0.9, 0.9, 0.88], metallic: 0, roughness: 0.6 }, // White print
+  { color: [0.9, 0.92, 0.88], metallic: 0, roughness: 0.55, glows: true }, // Luminous markers
+  { color: [0.93, 0.93, 0.91], metallic: 0, roughness: 0.6 }, // Date wheel
+  { color: [0.02, 0.02, 0.02], metallic: 0, roughness: 0.6 }, // Its ink
+  { color: [0.62, 0.63, 0.65], metallic: 1, roughness: 0.22 }, // Inner ring
+  { color: [1, 1, 1], metallic: 0, roughness: 0.02, specular: 0.1, isClear: true }, // Sapphire
+];
+const coatRoughness = 0.04;
+/// One picture of the studio for each, blurred as a surface that rough would show it.
+const roughnesses = [0.02, 0.05, 0.08, 0.12, 0.16, 0.22, 0.32, 0.45, 0.6, 0.8];
+
+/// What a screen shows of an amount of light, from 12 stops under 1 to 2 over it in quarters: RealityKit's own curve,
+/// measured, as sRGB values.
+const film = [
+  0.0003, 0.0004, 0.0005, 0.0006, 0.0008, 0.0010, 0.0012, 0.0015, 0.0019, 0.0024, 0.0030, 0.0038,
+  0.0048, 0.0061, 0.0076, 0.0096, 0.0121, 0.0153, 0.0193, 0.0242, 0.0306, 0.0385, 0.0479, 0.0584,
+  0.0698, 0.0826, 0.0964, 0.1115, 0.1287, 0.1470, 0.1673, 0.1898, 0.2144, 0.2401, 0.2669, 0.2954,
+  0.3254, 0.3573, 0.3911, 0.4275, 0.4658, 0.5073, 0.5520, 0.5975, 0.6438, 0.6914, 0.7402, 0.7882,
+  0.8356, 0.8811, 0.9248, 0.9646, 0.9987, 1.0000, 1.0000, 1.0000, 1.0000,
+];
+
+const linear = (value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+
+// MARK: - Shaders
+
+const everywhere = `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+const float PI = 3.14159265;
+vec2 onPicture(vec3 d) {
+  return vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI);
+}`;
+
+const watchVertex = `${everywhere}
+layout(location = 0) in vec3 point;
+layout(location = 1) in vec2 folded;
+uniform vec4 box;       // The piece's middle and scale.
+uniform vec2 turn;      // The cosine and sine of how far it's turned, clockwise.
+uniform mat4 camera;
+// At the edge of a triangle, not beyond it.
+centroid out vec3 place;
+centroid out vec3 normal;
+vec3 turned(vec3 v) { return vec3(turn.x * v.x + turn.y * v.y, turn.x * v.y - turn.y * v.x, v.z); }
+void main() {
+  vec3 n = vec3(folded, 1.0 - abs(folded.x) - abs(folded.y));
+  float under = max(-n.z, 0.0);
+  n.xy += vec2(n.x >= 0.0 ? -under : under, n.y >= 0.0 ? -under : under);
+  normal = turned(normalize(n));
+  place = turned(point * box.w + box.xyz);
+  gl_Position = camera * vec4(place, 1.0);
+}`;
+
+const watchFragment = `${everywhere}
+uniform sampler2DArray studio;
+uniform sampler2D film;
+const float roughnesses[LAYERS] = float[](${roughnesses.map((value) => value.toFixed(3)).join()});
+uniform vec3 matt[9];
+uniform vec3 eye;
+uniform vec2 lamps;     // The cosine and sine of how far the studio is turned round the watch.
+uniform float exposure;
+uniform vec3 color;
+uniform vec3 surface;   // Metallic, roughness, and reflectance straight on.
+uniform vec2 coat;      // Its strength and roughness.
+uniform vec3 glow;
+uniform bool isClear;
+centroid in vec3 place;
+centroid in vec3 normal;
+out vec4 result;
+
+vec3 inStudio(vec3 d) { return vec3(lamps.x * d.x - lamps.y * d.z, d.y, lamps.y * d.x + lamps.x * d.z); }
+vec3 reflection(vec3 d, float roughness) {
+  vec2 at = onPicture(inStudio(d));
+  int i = 1;
+  while (i < LAYERS - 1 && roughnesses[i] < roughness) i++;
+  float part = clamp((roughness - roughnesses[i - 1]) / (roughnesses[i] - roughnesses[i - 1]), 0.0, 1.0);
+  return mix(textureLod(studio, vec3(at, float(i - 1)), 0.0).rgb, textureLod(studio, vec3(at, float(i)), 0.0).rgb, part);
+}
+/// An edge too thin for the screen reflects many directions at once within one point, as a rougher surface would.
+float widened(float roughness, vec3 n) {
+  vec3 x = dFdx(n), y = dFdy(n);
+  float a = roughness * roughness;
+  return sqrt(sqrt(a * a + min(SPREAD * (dot(x, x) + dot(y, y)), 0.18)));
+}
+vec3 received(vec3 n) {
+  vec3 d = inStudio(n);
+  return max(vec3(0.0), matt[0] * 0.282095 + 0.488603 * (matt[1] * d.y + matt[2] * d.z + matt[3] * d.x)
+    + 1.092548 * (matt[4] * d.x * d.y + matt[5] * d.y * d.z + matt[7] * d.x * d.z)
+    + 0.315392 * matt[6] * (3.0 * d.z * d.z - 1.0) + 0.546274 * matt[8] * (d.x * d.x - d.y * d.y));
+}
+/// How much of the reflection survives, for a surface reflecting f0 straight on.
+vec3 strength(vec3 f0, float roughness, float facing) {
+  vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+  float a = min(r.x * r.x, exp2(-9.28 * facing)) * r.x + r.y;
+  vec2 s = vec2(-1.04, 1.04) * a + r.zw;
+  return f0 * s.x + s.y * clamp(50.0 * f0.g, 0.0, 1.0);
+}
+float shown(float light) {
+  float stops = log2(max(light, 1e-6)) + 12.0;
+  return texture(film, vec2((clamp(stops, 0.0, 14.0) * 4.0 + 0.5) / 57.0, 0.5)).r * min(1.0, light * 4096.0);
+}
+/// From light to what a screen shows, rolling off the highlights like film. As in RealityKit, each of the primaries of
+/// Display P3 does so on its own.
+vec3 developed(vec3 c) {
+  c = mat3(0.8225, 0.0332, 0.0171, 0.1774, 0.9669, 0.0724, 0.0, 0.0, 0.9108) * c;
+  return vec3(shown(c.r), shown(c.g), shown(c.b));
+}
+void main() {
+  vec3 n = normalize(normal), v = normalize(eye - place);
+  float facing = clamp(dot(n, v), 0.0, 1.0);
+  vec3 mirrored = reflect(-v, n);
+  // Under lacquer, ceramic hardly reflects anything itself.
+  vec3 f0 = mix(vec3(surface.z * (1.0 - coat.x)), color, surface.x);
+  float roughness = widened(surface.y, n);
+  vec3 light = reflection(mirrored, roughness) * strength(f0, roughness, facing);
+  if (isClear) {
+    light = developed(light * exposure);
+    result = vec4(light, max(light.r, max(light.g, light.b)));
+    return;
+  }
+  light += received(n) * color * (1.0 - surface.x);
+  if (coat.x > 0.0) {
+    float f = coat.x * (0.04 + 0.96 * pow(1.0 - facing, 5.0));
+    light = light * (1.0 - f) + reflection(mirrored, widened(coat.y, n)) * f;
+  }
+  result = vec4(developed(light * exposure + glow), 1.0);
+}`.replaceAll("LAYERS", roughnesses.length).replace("SPREAD", "0.5");
+
+/// The lens shows a picture of the dial under it, each point looking up what a thin lens would show there: a
+/// translation of the app's Magnifier.swift.
+const lensFragment = `${everywhere}
+uniform sampler2D picture;
+uniform mat4 pictureCamera;
+uniform vec3 eye;
+uniform vec4 lens;      // Its middle, and half its length and width.
+centroid in vec3 place;
+out vec4 result;
+const float magnification = 1.25, slide = 0.85, date = -0.0004;
+void main() {
+  vec2 offset = place.xy - lens.xy;
+  vec3 ray = place - eye;
+  vec2 slid = ray.xy * ((date - place.z) / min(ray.z, -0.001));
+  // Nothing is bent at the rim, so that a hand passing under it isn't broken in two.
+  vec2 across = offset / lens.zw;
+  float rim = min(1.0, dot(across, across));
+  vec4 seen = pictureCamera * vec4(lens.xy + offset * mix(1.0 / magnification, 1.0, rim) + slid * mix(slide, 1.0, rim), date, 1.0);
+  result = vec4(texture(picture, clamp(seen.xy / seen.w * 0.5 + 0.5, 0.0, 1.0)).rgb, 1.0);
+}`;
+
+const wholeVertex = `${everywhere}
+out vec2 at;
+void main() {
+  at = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0;
+  gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+/// Blurs the studio as a surface of some roughness would reflect it, from every side.
+const blurFragment = `${everywhere}
+uniform sampler2D studio;
+uniform float roughness;
+in vec2 at;
+out vec4 result;
+const int count = 256;
+void main() {
+  float azimuth = (at.x - 0.5) * 2.0 * PI, down = at.y * PI;
+  vec3 n = vec3(sin(azimuth) * sin(down), cos(down), -cos(azimuth) * sin(down));
+  vec3 side = normalize(cross(abs(n.y) < 0.99 ? vec3(0, 1, 0) : vec3(1, 0, 0), n)), up = cross(n, side);
+  float a = roughness * roughness;
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < count; i++) {
+    uint bits = uint(i);
+    bits = (bits << 16u) | (bits >> 16u);
+    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+    float turn = 2.0 * PI * float(i) / float(count), u = float(bits) * 2.3283064365386963e-10;
+    float lean = sqrt((1.0 - u) / (1.0 + (a * a - 1.0) * u)), out_ = sqrt(max(0.0, 1.0 - lean * lean));
+    vec3 h = side * cos(turn) * out_ + up * sin(turn) * out_ + n * lean;
+    vec3 l = 2.0 * dot(n, h) * h - n;
+    float weight = dot(n, l);
+    if (weight > 0.0) sum += vec4(textureLod(studio, onPicture(l), 0.0).rgb * weight, weight);
+  }
+  result = vec4(sum.rgb / sum.w, 1.0);
+}`;
+
+// MARK: - The model
+
+async function opened(url) {
+  const answer = await fetch(url);
+  if (!answer.ok) throw new Error(`The model couldn't be loaded (${answer.status})`);
+  const sealed = await answer.arrayBuffer();
+  const secret = await crypto.subtle.importKey("raw", new Uint8Array(key), "AES-GCM", false, ["decrypt"]);
+  const packed = await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.slice(0, 12) }, secret, sealed.slice(12));
+  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Response(stream).arrayBuffer();
+}
+
+/// Undoes `planes` of Tools/pack-web-model.swift.
+function values(bytes, start, count, into, stride, offset) {
+  let last = 0;
+  for (let i = 0; i < count; i++) {
+    last = (last + bytes[start + i] + (bytes[start + count + i] << 8)) & 0xffff;
+    into[i * stride + offset] = last;
+  }
+  return start + count * 2;
+}
+
+// MARK: - Cameras
+
+/// A matrix for WebGL, column by column.
+function cameraMatrix(position, orientation, near, far, halfWidth, halfHeight) {
+  const back = inverse(orientation);
+  const columns = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((axis) => act(back, axis));
+  const moved = act(back, position.map((value) => -value));
+  const depth = (far + near) / (near - far);
+  const m = new Float32Array(16);
+  [...columns, moved].forEach(([x, y, z], i) => {
+    m[i * 4] = x / halfWidth;
+    m[i * 4 + 1] = y / halfHeight;
+    m[i * 4 + 2] = z * depth + (i === 3 ? (2 * far * near) / (near - far) : 0);
+    m[i * 4 + 3] = -z;
+  });
+  return m;
+}
+
+/// The turn of something at `eye` that looks at `target`.
+function looking(eye, target, up) {
+  const z = normalize(subtract(eye, target));
+  const x = normalize(cross(up, z));
+  const y = cross(z, x);
+  const w = Math.sqrt(Math.max(0, 1 + x[0] + y[1] + z[2])) / 2;
+  if (w > 1e-3) return [(y[2] - z[1]) / (4 * w), (z[0] - x[2]) / (4 * w), (x[1] - y[0]) / (4 * w), w];
+  // Half a turn, or nearly.
+  const i = Math.sqrt(Math.max(0, 1 + x[0] - y[1] - z[2])) / 2;
+  if (i > 1e-3) return [i, (x[1] + y[0]) / (4 * i), (z[0] + x[2]) / (4 * i), (y[2] - z[1]) / (4 * i)];
+  return [0, 1, 0, 0];
+}
+
+const pictureSize = 512;
+const degrees = 180 / Math.PI;
+
+export class Renderer {
+  #gl;
+  #pieces = [];
+  #programs;
+  #studio;
+  #film;
+  #matt = diffuseLight();
+  #lens;
+  #picture;
+  /// What the lens's picture was last drawn for.
+  #drawn = null;
+
+  constructor(canvas) {
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: true, powerPreference: "high-performance" });
+    if (!gl) throw new Error("This browser can't draw in 3D");
+    this.#gl = gl;
+  }
+
+  async load(url) {
+    const model = await opened(url);
+    this.#build(model);
+  }
+
+  #build(model) {
+    const gl = this.#gl;
+    this.#pieces = [];
+    this.#picture = undefined;
+    this.#drawn = null;
+    if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) {
+      throw new Error("This device can't draw the lighting");
+    }
+    this.#programs = {
+      watch: this.#program(watchVertex, watchFragment),
+      lens: this.#program(watchVertex, lensFragment),
+      blur: this.#program(wholeVertex, blurFragment),
+    };
+    this.#unpack(model);
+    this.#light();
+    this.#preparePicture();
+  }
+
+  #program(vertex, fragment) {
+    const gl = this.#gl;
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const shaders = gl.getAttachedShaders(program) ?? [];
+      throw new Error([gl.getProgramInfoLog(program), ...shaders.map((shader) => gl.getShaderInfoLog(shader))].join("\n"));
+    }
+    const uniforms = {};
+    for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
+      const name = gl.getActiveUniform(program, i).name.replace("[0]", "");
+      uniforms[name] = gl.getUniformLocation(program, name);
+    }
+    return { program, uniforms };
+  }
+
+  #unpack(buffer) {
+    const gl = this.#gl;
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    let at = 4;
+    for (let n = view.getUint32(0, true); n > 0; n--) {
+      const [group, finish, points, corners] = [0, 4, 8, 12].map((i) => view.getUint32(at + i, true));
+      const box = [16, 20, 24, 28].map((i) => view.getFloat32(at + i, true));
+      at += 32;
+      // Three numbers for the place, a spare one, and two for the direction.
+      const vertices = new Uint16Array(points * 6);
+      for (const offset of [0, 1, 2, 4, 5]) at = values(bytes, at, points, vertices, 6, offset);
+      const triangles = new Uint16Array(corners);
+      at = values(bytes, at, corners, triangles, 1, 0);
+
+      const array = gl.createVertexArray();
+      gl.bindVertexArray(array);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.SHORT, true, 12, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 2, gl.SHORT, true, 12, 8);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      this.#pieces.push({ group, finish: finishes[finish], box, array, corners });
+
+      if (group === LENS) {
+        const signed = new Int16Array(vertices.buffer);
+        const edges = [0, 1].map((axis) => {
+          let [low, high] = [Infinity, -Infinity];
+          for (let i = axis; i < signed.length; i += 6) {
+            low = Math.min(low, signed[i]);
+            high = Math.max(high, signed[i]);
+          }
+          return [low, high].map((value) => (value / 32767) * box[3] + box[axis]);
+        });
+        const reach = edges.map(([low, high]) => (high - low) / 2);
+        this.#lens = { centre: [...edges.map(([low, high]) => (low + high) / 2), 0], reach, radius: Math.max(...reach) * 1.5 };
+      }
+    }
+  }
+
+  #light() {
+    const gl = this.#gl;
+    this.#film = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.#film);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, film.length, 1, 0, gl.RED, gl.FLOAT, new Float32Array(film));
+    this.#filter(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE);
+
+    const [width, height] = [512, 256];
+    const source = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, source);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, studio(width, height));
+    this.#filter(gl.TEXTURE_2D, gl.REPEAT);
+
+    const [w, h] = [256, 128];
+    this.#studio = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.#studio);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA16F, w, h, roughnesses.length);
+    this.#filter(gl.TEXTURE_2D_ARRAY, gl.REPEAT);
+
+    const { program, uniforms } = this.#programs.blur;
+    const frame = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(program);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    roughnesses.forEach((roughness, layer) => {
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.#studio, 0, layer);
+      gl.uniform1f(uniforms.roughness, roughness);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(frame);
+    gl.deleteTexture(source);
+    gl.deleteProgram(program);
+  }
+
+  #filter(target, across) {
+    const gl = this.#gl;
+    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(target, gl.TEXTURE_WRAP_S, across);
+    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  #preparePicture() {
+    const gl = this.#gl;
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, pictureSize, pictureSize);
+    this.#filter(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE);
+    const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+    const [smooth, plain] = [gl.createFramebuffer(), gl.createFramebuffer()];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, smooth);
+    for (const [format, place] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
+      const store = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, store);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, pictureSize, pictureSize);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, store);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, plain);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.#picture = { texture, smooth, plain, matrix: null };
+  }
+
+  // MARK: - Every frame
+
+  /// - angles: of the hands, the bezel and the date wheel, in radians clockwise.
+  /// - light: 0 dark, 1 fully lit; lightAngle: degrees the studio is turned; lume: 0 to 1.
+  draw({ camera, angles, light, lightAngle, lume }) {
+    const gl = this.#gl;
+    if (!this.#picture || gl.isContextLost()) return;
+    const turns = [];
+    for (const [group, angle] of [[HOUR, angles.hour], [MINUTE, angles.minute], [SECOND, angles.second], [GMT, angles.gmt],
+      [BEZEL, angles.bezel], [DATE_WHEEL, ((angles.day - 1) / 31) * 2 * Math.PI]]) {
+      turns[group] = [Math.cos(angle), Math.sin(angle)];
+    }
+    const look = { eye: camera.position, up: act(camera.orientation, [0, 1, 0]), light, lightAngle, lume, angles };
+    gl.enable(gl.DEPTH_TEST);
+    this.#updatePicture(look, turns);
+
+    const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
+    const away = length(camera.position);
+    const matrix = cameraMatrix(camera.position, camera.orientation, Math.max(0.005, away - 0.08), away + 0.08,
+      (halfView * width) / height, halfView);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, width, height);
+    this.#clear();
+    this.#use(look, matrix);
+    for (const piece of this.#pieces) if (piece.group !== GLASS && piece.group !== LENS) this.#drawPiece(piece, turns);
+
+    // What the lens shows, then the reflections on the glass and on the lens itself.
+    const lens = this.#pieces.find((piece) => piece.group === LENS);
+    const { program, uniforms } = this.#programs.lens;
+    gl.useProgram(program);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.#picture.texture);
+    gl.uniform1i(uniforms.picture, 1);
+    gl.uniformMatrix4fv(uniforms.camera, false, matrix);
+    gl.uniformMatrix4fv(uniforms.pictureCamera, false, this.#picture.matrix);
+    gl.uniform3fv(uniforms.eye, camera.position);
+    gl.uniform4f(uniforms.lens, ...this.#lens.centre.slice(0, 2), ...this.#lens.reach);
+    gl.uniform4fv(uniforms.box, lens.box);
+    gl.uniform2f(uniforms.turn, 1, 0);
+    gl.enable(gl.CULL_FACE);
+    gl.bindVertexArray(lens.array);
+    gl.drawElements(gl.TRIANGLES, lens.corners, gl.UNSIGNED_SHORT, 0);
+
+    this.#use(look, matrix);
+    this.#drawClear(turns, (piece) => piece.group === GLASS || piece.group === LENS);
+    gl.bindVertexArray(null);
+  }
+
+  #clear() {
+    const gl = this.#gl;
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  }
+
+  /// Gets the watch's own shader ready for a camera.
+  #use(look, matrix) {
+    const gl = this.#gl;
+    const { program, uniforms } = this.#programs.watch;
+    gl.useProgram(program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.#studio);
+    gl.uniform1i(uniforms.studio, 0);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.#film);
+    gl.uniform1i(uniforms.film, 2);
+    gl.uniform3fv(uniforms.matt, this.#matt);
+    gl.uniform3fv(uniforms.eye, look.eye);
+    gl.uniform2f(uniforms.lamps, Math.cos(look.lightAngle / degrees), Math.sin(look.lightAngle / degrees));
+    gl.uniform1f(uniforms.exposure, look.light);
+    gl.uniformMatrix4fv(uniforms.camera, false, matrix);
+    this.#lume = look.lume;
+  }
+
+  #lume = 0;
+
+  #drawPiece(piece, turns, specular = piece.finish.specular ?? 0.5) {
+    const gl = this.#gl;
+    const { uniforms } = this.#programs.watch;
+    const { color, metallic, roughness, coat = 0, glows, isClear = false } = piece.finish;
+    gl.uniform4fv(uniforms.box, piece.box);
+    gl.uniform2fv(uniforms.turn, turns[piece.group] ?? [1, 0]);
+    gl.uniform3fv(uniforms.color, color.map(linear));
+    gl.uniform3f(uniforms.surface, metallic, roughness, 0.08 * specular);
+    gl.uniform2f(uniforms.coat, coat, coatRoughness);
+    // Chromalight: off-white by day, blue in the dark.
+    gl.uniform3fv(uniforms.glow, [0.16, 0.6, 1].map((value) => (glows ? linear(value) * this.#lume * 1.1 : 0)));
+    gl.uniform1i(uniforms.isClear, isClear ? 1 : 0);
+    gl.bindVertexArray(piece.array);
+    gl.drawElements(gl.TRIANGLES, piece.corners, gl.UNSIGNED_SHORT, 0);
+  }
+
+  #drawClear(turns, isWanted) {
+    const gl = this.#gl;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.CULL_FACE);
+    gl.depthMask(false);
+    // The lens has just been drawn at exactly this depth.
+    gl.depthFunc(gl.LEQUAL);
+    // It isn't coated, so it reflects like plain sapphire.
+    for (const piece of this.#pieces) if (isWanted(piece)) this.#drawPiece(piece, turns, piece.group === LENS ? 0.2 : 0.1);
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+  }
+
+  // MARK: - Under the lens
+
+  /// Draws the dial under the lens on its own, from where the camera stands, but only when it would look different:
+  /// mostly while the seconds hand passes.
+  #updatePicture(look, turns) {
+    const { centre, radius } = this.#lens;
+    const last = this.#drawn;
+    const turned = (from, to) => (length(subtract(from, to)) / length(subtract(to, centre))) * degrees;
+    const hasMoved = !last || turned(last.eye, look.eye) > 0.6 || dot(last.up, look.up) < 0.9999;
+    if (!hasMoved && !looksDifferent(last, look)) return;
+
+    const gl = this.#gl;
+    if (hasMoved) {
+      const away = length(subtract(look.eye, centre));
+      const half = radius / away;
+      this.#picture.matrix = cameraMatrix(look.eye, looking(look.eye, centre, look.up), Math.max(0.005, away - 0.03), away + 0.03, half, half);
+    }
+    // The camera stays where it is until it has to move.
+    const shown = hasMoved ? look : { ...look, eye: last.eye, up: last.up };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.#picture.smooth);
+    gl.viewport(0, 0, pictureSize, pictureSize);
+    this.#clear();
+    this.#use(shown, this.#picture.matrix);
+    for (const piece of this.#pieces) {
+      if (piece.group === DIAL || (piece.group >= HOUR && piece.group !== BEZEL)) this.#drawPiece(piece, turns);
+    }
+    this.#drawClear(turns, (piece) => piece.group === GLASS);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.#picture.smooth);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.#picture.plain);
+    gl.blitFramebuffer(0, 0, pictureSize, pictureSize, 0, 0, pictureSize, pictureSize, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    this.#drawn = shown;
+  }
+}
+
+function looksDifferent(last, look) {
+  const apart = (a, b) => Math.abs(degrees * (a - b - 2 * Math.PI * Math.round((a - b) / (2 * Math.PI))));
+  const isUnderLens = (angle) => apart(angle, Math.PI / 2) < 38;
+  const stops = (light) => Math.max(Math.log2(Math.max(light, 1e-6)), -12);
+  return Math.abs(stops(last.light) - stops(look.light)) > 0.02
+    || Math.abs(last.lightAngle - look.lightAngle) > 0.5
+    || Math.abs(last.lume - look.lume) >= 0.005
+    || (last.lume !== look.lume && (look.lume === 0 || look.lume === 1))
+    || last.angles.day !== look.angles.day
+    || ["hour", "minute", "second", "gmt"].some((hand) => {
+      const [now, before] = [look.angles[hand], last.angles[hand]];
+      return apart(now, before) > 0.15 && (isUnderLens(now) || isUnderLens(before));
+    });
+}

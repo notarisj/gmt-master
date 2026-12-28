@@ -11,6 +11,8 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>SaverExtension</string>
 	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>To ask a time server on your network for the time, if you choose one in Options.</string>
 	<key>NSExtensionContextClass</key>
 	<string>ScreenSaverExtensionContext</string>
 	<key>ScreenSaverViewControllerClass</key>

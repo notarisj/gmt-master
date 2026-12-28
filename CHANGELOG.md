@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2 (28 December 2026)
+
+- Choose how often the view changes: every 20 or 45 seconds, or every 1, 2 or 5 minutes. The screen saver has it in Options and the wallpaper in Settings, each on its own. The camera moves faster or slower to match.
+- The time can come from a time server of your own choice instead of your Mac's clock. Type its name in Settings for the window and the wallpaper, or in Options for the screen saver.
+- There is a website with the same watch, which can also be added to the Home Screen of an iPhone.
+
 ## 3.1.1 (28 December 2026)
 
 - The numbers on the date wheel have the thin, wide shapes of the real ones. The model is also about a tenth lighter.

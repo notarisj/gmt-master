@@ -59,7 +59,10 @@ struct Frame {
 /// The running order: each shot opens in the dark on the glowing markers, the studio lights sweep up,
 /// the camera drifts, then the lights go down and the glow fades out.
 struct Choreography {
-    static let shotDuration = 45.0
+    /// Seconds each shot lasts. The openings, the endings and the bezel take as long as ever; the drift fills the rest.
+    var shotDuration = Double(SaverSettings.standardShotDuration)
+    /// Seconds at the end of a shot when the lights are down and only the glow is left, fading.
+    static let ending = 1.9
 
     /// Fewer, gentler moves for people who turned on Reduce Motion: fades only.
     var reduceMotion = false
@@ -100,14 +103,14 @@ struct Choreography {
     /// - Parameter shotOffset: how many shots to be ahead in the running order.
     func frame(at elapsed: Double, shotOffset: Int = 0) -> Frame {
         let time = max(elapsed, 0)
-        let count = Int(time / Self.shotDuration)
+        let count = Int(time / shotDuration)
         let index = (count + shotOffset) % Self.shots.count
         let shot = Self.shots[index]
-        let t = time - Double(count) * Self.shotDuration
-        let end = Self.shotDuration
+        let t = time - Double(count) * shotDuration
+        let end = shotDuration
 
         let lightsUp = Ease.smooth(t, from: 0.9, to: 4.4)
-        let lightsDown = Ease.smooth(t, from: end - 4.2, to: end - 1.9)
+        let lightsDown = Ease.smooth(t, from: end - 4.2, to: end - Self.ending)
         let light = lightsUp * (1 - lightsDown)
 
         // The glow shows whenever the lights are down, except at the very ends of the shot, which are black.
@@ -134,7 +137,7 @@ struct Choreography {
 
     private func pose(of shot: Shot, at t: Double) -> CameraPose {
         guard !reduceMotion else { return .mix(shot.start, shot.end, 0.5) }
-        var pose = CameraPose.mix(shot.start, shot.end, t / Self.shotDuration)
+        var pose = CameraPose.mix(shot.start, shot.end, t / shotDuration)
         let arriving = 1 - Self.settle(t / 6.5)
         pose.yaw += shot.arrival * arriving
         pose.distance *= 1 + 0.10 * arriving
@@ -144,7 +147,7 @@ struct Choreography {
     /// One place for the camera to stand through each shot, in running order.
     func framings(for layout: ScreenLayout) -> [Framing] {
         // From the clock's first appearance to its last.
-        let moments = [2.4, 3.2, 4.5, 7, 15, 25, 35, Self.shotDuration - 2]
+        let moments = [2.4, 3.2, 4.5, 7, shotDuration / 3, shotDuration * 5 / 9, shotDuration * 7 / 9, shotDuration - 2]
         return Self.shots.map { shot in
             Framing(poses: moments.map { pose(of: shot, at: $0) }, side: shot.side, layout: layout)
         }

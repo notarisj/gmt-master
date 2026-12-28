@@ -101,7 +101,7 @@ final class WatchModelView: NSView {
 
     override func makeBackingLayer() -> CALayer { metalLayer }
 
-    override func accessibilityValue() -> Any? { Date.now.formatted(date: .complete, time: .shortened) }
+    override func accessibilityValue() -> Any? { ExactTime.shared.date().formatted(date: .complete, time: .shortened) }
 
     private var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -188,7 +188,7 @@ final class WatchModelView: NSView {
         framesInFlight += 1
         do {
             let ahead = max(0, link.targetTimestamp - CACurrentMediaTime())
-            try draw(into: drawable.texture, at: Date(timeIntervalSinceNow: ahead), delta: delta,
+            try draw(into: drawable.texture, at: ExactTime.shared.date(ahead: ahead), delta: delta,
                      whenScheduled: { drawable.present() },
                      onComplete: { [weak self] in Task { @MainActor in self?.frameFinished(run: run) } })
             pacing.frameDrawn()

@@ -30,6 +30,7 @@ final class Wallpaper {
     var settings: SaverSettings {
         didSet {
             settings.save(to: .standard)
+            useTimeServer()
             for window in windows { window.picture.settings = settings }
         }
     }
@@ -47,6 +48,7 @@ final class Wallpaper {
         showsDockIcon = UserDefaults.standard.object(forKey: Self.showsDockIconKey) as? Bool ?? true
         playsBezelSoundInWindow = UserDefaults.standard.object(forKey: Self.playsBezelSoundInWindowKey) as? Bool ?? true
         settings = .load(from: .standard)
+        useTimeServer()
 
         NotificationCenter.default.addObserver(
             self, selector: #selector(displaysChanged),
@@ -57,6 +59,9 @@ final class Wallpaper {
         workspace.addObserver(self, selector: #selector(displaysWoke), name: NSWorkspace.screensDidWakeNotification, object: nil)
         rebuild()
     }
+
+    /// The window goes by it too, with or without the wallpaper.
+    private func useTimeServer() { ExactTime.shared.server = settings.timeServer.trimmingCharacters(in: .whitespaces) }
 
     @objc private func displaysChanged() {
         // Sent for more than displays coming and going, so keep the windows if nothing moved.
