@@ -81,20 +81,51 @@ canvas:focus-visible, dialog:focus-visible { outline: none; }
 
 /* Settings */
 
+/* Its top stays where it is as the tabs change its height. */
 dialog {
-  margin: auto; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 22px; color: inherit;
+  --top: max(16px, 50dvh - 220px);
+  margin: var(--top) auto auto; width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - var(--top) - 16px); padding: 0; overflow: hidden; border: 0; border-radius: 22px; color: inherit;
   background: linear-gradient(rgb(70 70 76 / 0.26), rgb(36 36 40 / 0.34)); backdrop-filter: blur(22px) saturate(1.7) brightness(0.62); -webkit-backdrop-filter: blur(22px) saturate(1.7) brightness(0.62);
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.16), 0 24px 80px rgb(0 0 0 / 0.5);
 }
+dialog[open] { display: flex; }
 dialog::backdrop { background: rgb(0 0 0 / 0.12); }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { dialog { background: rgb(30 30 32 / 0.97); } }
-dialog form { display: flex; flex-direction: column; gap: 14px; padding: 20px; }
-dialog h2 { font-size: 17px; font-weight: 600; text-align: center; }
+dialog form { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.top { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 14px 16px; }
+.tabs { grid-column: 2; display: flex; padding: 3px; border-radius: 999px; background: rgb(255 255 255 / 0.08); }
+.tabs button { border: 0; border-radius: 999px; padding: 6px 16px; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; color: rgb(255 255 255 / 0.8); background: none; cursor: pointer; transition: background 0.2s, color 0.2s; }
+.tabs [aria-selected="true"] { background: rgb(255 255 255 / 0.2); color: #fff; }
+.close { justify-self: end; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; color: rgb(255 255 255 / 0.85); background: rgb(255 255 255 / 0.1); cursor: pointer; }
+.close svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+@media (hover: hover) { .close:hover { background: rgb(255 255 255 / 0.2); } }
+.panels { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 16px; }
+.panels section + section { margin-top: 12px; }
 dialog section { border-radius: 12px; background: rgb(255 255 255 / 0.06); padding: 0 14px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 46px; padding: 9px 0; }
-.row + .row, .zone .row { border-top: 0.5px solid rgb(255 255 255 / 0.1); }
+.row:not([hidden]) ~ .row, .zone { border-top: 0.5px solid rgb(255 255 255 / 0.1); }
+.zone { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+.zone .row { min-width: 0; border: 0; }
+.zone select { flex: 0 1 auto; }
 .row small { display: block; font-size: 12px; color: rgb(255 255 255 / 0.72); }
 .row select { max-width: 230px; min-width: 0; font: inherit; font-size: 14px; color: inherit; background: rgb(255 255 255 / 0.1); border: 0; border-radius: 8px; padding: 6px 8px; }
+/* The menus look like the rest, where the browser can do that. A phone keeps its own. */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) {
+    .row select, .row select::picker(select) { appearance: base-select; }
+    .row select { display: flex; align-items: center; gap: 8px; min-height: 0; padding: 6px 10px; line-height: 1.35; white-space: nowrap; overflow: hidden; cursor: pointer; transition: background 0.2s; }
+    .row select:hover, .row select:open { background: rgb(255 255 255 / 0.18); }
+    .row select::picker-icon { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 2px 0 auto; border: solid rgb(255 255 255 / 0.72); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
+    .row select::picker(select) {
+      margin: 6px 0; padding: 5px; max-height: min(320px, 60dvh); overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.3) transparent;
+      border: 0.5px solid rgb(255 255 255 / 0.2); border-radius: 12px; color: #f5f5f7; background: rgb(44 44 48 / 0.97); box-shadow: 0 12px 40px rgb(0 0 0 / 0.55);
+    }
+    .row option { display: flex; align-items: center; gap: 8px; min-height: 0; padding: 6px 14px 6px 8px; border-radius: 7px; white-space: nowrap; cursor: pointer; }
+    .row option::checkmark { content: ""; flex: none; width: 5px; height: 10px; margin: -3px 3px 0 4px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
+    .row option:not(:checked)::checkmark { visibility: hidden; }
+    .row option:hover, .row option:focus-visible { outline: none; color: #fff; background: #207c50; }
+  }
+}
 #server-address { display: block; width: 100%; margin-bottom: 8px; font: inherit; font-size: 14px; color: inherit; background: rgb(255 255 255 / 0.1); border: 0; border-radius: 8px; padding: 7px 10px; }
 /* Anything smaller, and iOS zooms in on it. */
 @media (pointer: coarse) { #server-address { font-size: 16px; } }
@@ -104,23 +135,29 @@ dialog section { border-radius: 12px; background: rgb(255 255 255 / 0.06); paddi
 .switch::after { content: ""; position: absolute; inset: 2px auto 2px 2px; width: 21px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); transition: transform 0.2s; }
 .switch:checked { background: var(--accent); }
 .switch:checked::after { transform: translateX(17px); }
-.done { align-self: stretch; border: 0; border-radius: 999px; padding: 11px; font: inherit; font-weight: 600; color: #fff; background: #207c50; cursor: pointer; }
 
 #message, .message { position: fixed; inset: auto 0 50%; padding: 0 24px; text-align: center; color: rgb(255 255 255 / 0.7); }
 .message a { text-decoration: underline; }
 
-.about { display: none; font-size: 12px; line-height: 1.8; text-align: center; color: rgb(255 255 255 / 0.72); }
+.about { display: none; flex: none; padding: 0 16px 14px; font-size: 12px; line-height: 1.8; text-align: center; color: rgb(255 255 255 / 0.72); }
 .about a { margin: 0 8px; color: rgb(255 255 255 / 0.85); }
 
 @media (max-width: 640px) {
   header .modes { position: static; transform: none; }
   .modes span { padding: 7px 13px; }
+  .top { padding: 12px; }
+  .tabs button { padding: 6px 12px; }
+  .panels { padding: 0 12px 12px; }
+  .zone { grid-template-columns: 1fr; }
+  .zone .row + .row { border-top: 0.5px solid rgb(255 255 255 / 0.1); }
   footer { flex-direction: column-reverse; gap: 4px; text-align: center; }
   /* The clock is where they'd be. They're in the settings, then. */
   body:not(.is-watch, .page) footer { display: none; }
   body:not(.is-watch) .about { display: block; }
 }
-@media (prefers-reduced-motion: reduce) { .switch, .switch::after, .modes span { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::after, .modes span, .tabs button { transition: none; } }
+
+@media (max-width: 350px) { .tabs button { padding: 6px 8px; } }
 
 /* The Download page */
 

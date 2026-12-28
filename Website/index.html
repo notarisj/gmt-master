@@ -72,40 +72,55 @@
 
 <dialog id="settings" tabindex="-1" autofocus aria-labelledby="settings-title">
   <form method="dialog">
-    <h2 id="settings-title">Settings</h2>
-    <section id="watch-row">
-      <label class="row"><span>Watch<small id="watch-note" role="status"></small></span><select id="which-watch"></select></label>
-    </section>
-    <section>
-      <label class="row"><span>Show time and date<small>Beside the watch, in Screen Saver</small></span><input type="checkbox" class="switch" id="shows-clock"></label>
-      <label class="row"><span>Change view every<small>In Screen Saver</small></span><select id="shot-duration"></select></label>
-      <label class="row"><span>Dim lights<small>The markers and hands glow in the dark</small></span><input type="checkbox" class="switch" id="dims-lights"></label>
-      <label class="row" id="detail-row"><span>High detail<small id="detail-note" role="status">Finer edges up close</small></span><input type="checkbox" class="switch" id="is-detailed"></label>
-      <label class="row"><span>Play bezel sound</span><input type="checkbox" class="switch" id="plays-sound"></label>
-    </section>
-    <section>
-      <label class="row"><span>Set time zone automatically<small id="home-name"></small></span><input type="checkbox" class="switch" id="follows-device"></label>
-      <div id="home" class="zone" hidden>
-        <label class="row"><span>Region</span><select class="region"></select></label>
-        <label class="row"><span>Place</span><select class="place"></select></label>
+    <h2 id="settings-title" class="unseen">Settings</h2>
+    <div class="top">
+      <div class="tabs" role="tablist" aria-label="Settings">
+        <button type="button" role="tab" id="watch-tab" aria-controls="watch-settings" aria-selected="true">Watch</button>
+        <button type="button" role="tab" id="saver-tab" aria-controls="saver-settings" aria-selected="false" tabindex="-1">Screen Saver</button>
+        <button type="button" role="tab" id="time-tab" aria-controls="time-settings" aria-selected="false" tabindex="-1">Time</button>
       </div>
-    </section>
-    <section>
-      <label class="row"><span>Second time zone<small>The bezel turns so that the green hand shows the time there</small></span><input type="checkbox" class="switch" id="has-second"></label>
-      <div id="second" class="zone" hidden>
-        <label class="row"><span>Region</span><select class="region"></select></label>
-        <label class="row"><span>Place</span><select class="place"></select></label>
+      <button type="submit" class="close" aria-label="Close" title="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+      </button>
+    </div>
+    <div class="panels">
+      <div id="watch-settings" role="tabpanel" aria-labelledby="watch-tab">
+        <section>
+          <label class="row" id="watch-row"><span>Watch<small id="watch-note" role="status"></small></span><select id="which-watch"></select></label>
+          <label class="row" id="detail-row"><span>High detail<small id="detail-note" role="status">Finer edges up close</small></span><input type="checkbox" class="switch" id="is-detailed"></label>
+          <label class="row"><span>Dim lights<small>The markers and hands glow in the dark</small></span><input type="checkbox" class="switch" id="dims-lights"></label>
+          <label class="row"><span>Play bezel sound</span><input type="checkbox" class="switch" id="plays-sound"></label>
+        </section>
       </div>
-    </section>
-    <section>
-      <label class="row"><span>Time server<small id="time-status" role="status">From your device’s clock</small></span><select id="time-server"></select></label>
-      <div id="custom-server" hidden>
-        <input type="text" id="server-address" aria-label="Address of the time server" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://">
-        <p class="note">A web address that tells the time. Browsers can’t ask NTP servers such as time.apple.com; the Mac app can.</p>
+      <div id="saver-settings" role="tabpanel" aria-labelledby="saver-tab" hidden>
+        <section>
+          <label class="row"><span>Show time and date<small>Beside the watch</small></span><input type="checkbox" class="switch" id="shows-clock"></label>
+          <label class="row"><span>Change view every</span><select id="shot-duration"></select></label>
+        </section>
       </div>
-      <p id="time-credit" class="note" hidden><a href="https://time.now" target="_blank" rel="noopener noreferrer">World Time API by Time.Now</a></p>
-    </section>
-    <button type="submit" class="done">Done</button>
+      <div id="time-settings" role="tabpanel" aria-labelledby="time-tab" hidden>
+        <section>
+          <label class="row"><span>Set time zone automatically<small id="home-name"></small></span><input type="checkbox" class="switch" id="follows-device"></label>
+          <div id="home" class="zone" hidden>
+            <label class="row"><span>Region</span><select class="region"></select></label>
+            <label class="row"><span>Place</span><select class="place"></select></label>
+          </div>
+          <label class="row"><span>Second time zone<small>The bezel turns so that the green hand shows the time there</small></span><input type="checkbox" class="switch" id="has-second"></label>
+          <div id="second" class="zone" hidden>
+            <label class="row"><span>Region</span><select class="region"></select></label>
+            <label class="row"><span>Place</span><select class="place"></select></label>
+          </div>
+        </section>
+        <section>
+          <label class="row"><span>Time server<small id="time-status" role="status">From your device’s clock</small></span><select id="time-server"></select></label>
+          <div id="custom-server" hidden>
+            <input type="text" id="server-address" aria-label="Address of the time server" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://">
+            <p class="note">A web address that tells the time. Browsers can’t ask NTP servers such as time.apple.com; the Mac app can.</p>
+          </div>
+          <p id="time-credit" class="note" hidden><a href="https://time.now" target="_blank" rel="noopener noreferrer">World Time API by Time.Now</a></p>
+        </section>
+      </div>
+    </div>
     <div class="about">
       <p>A personal project. It isn’t made, endorsed or approved by Rolex.</p>
       <p><a href="https://github.com/notarisj/gmt-master">GitHub</a> <a href="download.html">Download for Mac</a></p>

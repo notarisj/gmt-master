@@ -368,6 +368,30 @@ function showZones() {
   updateHome();
 }
 
+const tabs = [...dialog.querySelectorAll('[role="tab"]')];
+
+function showTab(chosen) {
+  for (const tab of tabs) {
+    const isChosen = tab === chosen;
+    tab.setAttribute("aria-selected", isChosen);
+    tab.tabIndex = isChosen ? 0 : -1;
+    find(`#${tab.getAttribute("aria-controls")}`).hidden = !isChosen;
+  }
+  find(".panels").scrollTop = 0;
+}
+
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener("click", () => showTab(tab));
+  tab.addEventListener("keydown", (event) => {
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: -1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const other = tabs.at(next % tabs.length);
+    showTab(other);
+    other.focus();
+  });
+}
+
 function openSettings() {
   find("#shows-clock").checked = settings.showsClock;
   find("#plays-sound").checked = settings.playsSound;
@@ -490,14 +514,18 @@ find("#time-server").addEventListener("change", (event) => {
   if (isCustom) find("#server-address").focus();
 });
 find("#server-address").addEventListener("change", (event) => useServer(event.target.value.trim()));
-// Return is for the address, not for Done, so that one sees whether it works.
+// Return is for the address, not for Close, so that one sees whether it works.
 find("#server-address").addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   event.preventDefault();
   event.target.blur();
 });
-// A click beside it closes it.
-dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+// Escape, or a click beside it, closes it. While a menu is open, only the menu.
+let wasMenuOpen = false;
+const noteMenu = () => { wasMenuOpen = CSS.supports("selector(:open)") && dialog.querySelector("select:open") !== null; };
+for (const event of ["pointerdown", "keydown"]) addEventListener(event, noteMenu, { capture: true });
+dialog.addEventListener("cancel", (event) => { if (event.target === dialog && wasMenuOpen) event.preventDefault(); });
+dialog.addEventListener("click", (event) => { if (event.target === dialog && !wasMenuOpen) dialog.close(); });
 dialog.addEventListener("close", wakeControls);
 
 // MARK: - Turning the watch
