@@ -44,7 +44,7 @@ final class WatchClockView: NSView {
         watchView.showsClock = settings.showsClock
         watchView.playsBezelSound = settings.playsBezelSound
         watchView.shotDuration = Double(settings.shotDuration)
-        watchView.isDetailed = settings.isDetailed
+        watchView.version = settings.version
         ExactTime.shared.server = settings.timeServer.trimmingCharacters(in: .whitespaces)
     }
 

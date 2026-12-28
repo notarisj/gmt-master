@@ -2,8 +2,7 @@
 // the version and the files.
 const name = "gmt-master-VERSION";
 const files = ["./", FILES];
-// Kept once it has been asked for.
-const optional = "watch-detail.bin";
+// The other models are kept once they have been asked for.
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
@@ -28,7 +27,7 @@ self.addEventListener("fetch", (event) => {
     const cache = await caches.open(name);
     const kept = await cache.match(event.request, { ignoreSearch: true });
     if (kept) return kept;
-    const isOptional = event.request.url.endsWith(`/${optional}`);
+    const isOptional = event.request.url.endsWith(".bin");
     const answer = await fetch(event.request, isOptional ? { cache: "no-cache" } : {});
     if (isOptional && answer.ok) event.waitUntil(cache.put(event.request, answer.clone()).catch(() => {}));
     return answer;

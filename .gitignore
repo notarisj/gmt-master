@@ -9,18 +9,19 @@ build/
 # Finished zips from Tools/release.sh; they belong in Releases
 dist.noindex/
 
-# The 3D models, the key, and what Tools/seal-model.swift makes from them
+# The bought 3D models, the key, and what Tools/seal-model.swift makes from all models
 Model/
 Old Model/
-GMT Master/Watch.model
-GMT Master/WatchParts.model
-GMT Master/WatchDetail.model
+GMT Master/*.model
 GMT Master/ModelKey.swift
+Sample Watch/*.bin
+Sample Watch/*.usda
+Sample Watch/*.zip
+__pycache__/
 
 # Personal settings
 .claude/settings.local.json
 
 # What Tools/pack-web-model.swift makes for the website; it goes only to the gh-pages branch
-Website/watch.bin
-Website/watch-detail.bin
+Website/*.bin
 Website/watch-key.js

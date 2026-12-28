@@ -145,11 +145,12 @@ struct Choreography {
     }
 
     /// One place for the camera to stand through each shot, in running order.
-    func framings(for layout: ScreenLayout) -> [Framing] {
+    func framings(for layout: ScreenLayout, of watch: WatchModel) -> [Framing] {
         // From the clock's first appearance to its last.
         let moments = [2.4, 3.2, 4.5, 7, shotDuration / 3, shotDuration * 5 / 9, shotDuration * 7 / 9, shotDuration - 2]
         return Self.shots.map { shot in
-            Framing(poses: moments.map { pose(of: shot, at: $0) }, side: shot.side, layout: layout)
+            Framing(poses: moments.map { pose(of: shot, at: $0) }, side: shot.side, layout: layout,
+                    outline: .of(watch))
         }
     }
 

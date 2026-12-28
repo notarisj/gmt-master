@@ -7,6 +7,7 @@ A 3D GMT watch for the Mac: a screen saver, an app to turn the watch round in, a
 ## Features
 
 - **A working watch.** The hands, the date and the 24-hour hand follow your Mac's clock, or a time server you choose, and the seconds hand sweeps smoothly.
+- **Two watches.** The GMT-Master, and GMT Automatic, an original design made for this app.
 - **Second time zone.** Choose a place and the bezel turns to it. Read the green hand against the bezel for the hour there.
 - **Lettering to match.** The clock has the same thin digits as the date on the watch, and the words beside it are in a light slab serif made for this app.
 - **The bezel clicks** as it turns, like a real one. The sound can be turned off.
@@ -45,7 +46,7 @@ macOS only finds a screen saver of this kind inside an app, so both downloads ar
 
 If you have version 2, move the old **GMT Master.saver** from `~/Library/Screen Savers` to the Trash, or GMT Master is listed twice. Set your Options again, as they aren't carried over.
 
-Click **Options…** to show or hide the time and date, to turn the sound of the bezel off, to choose how often the view changes, to use a time server, and to choose the second time zone.
+Click **Options…** to choose the watch, to show or hide the time and date, to turn the sound of the bezel off, to choose how often the view changes, to use a time server, and to choose the second time zone.
 
 ## The app
 
@@ -66,13 +67,22 @@ macOS already sets your Mac's clock over the internet, and the watch follows it.
 
 The server is asked six times, two seconds apart, and the quickest answer counts, as the delay is the only thing there is to be wrong about. That's repeated every ten minutes while the watch is on the screen. If the server doesn't answer, the watch follows your Mac's clock. For a server on your own network, macOS may ask whether GMT Master may find devices there.
 
+## The watches
+
+Choose one under **Watch**, in Settings for the window and the wallpaper, in Options for the screen saver, and in the website's Settings.
+
+- **GMT-Master**, after the Rolex.
+- **GMT Automatic**, an original design. Its model is in [Sample Watch](Sample%20Watch), free to use and change, as a template for a watch of your own. [docs/MODEL.md](docs/MODEL.md) says what one has to be like.
+
+![GMT Automatic beside the time, the date and the time in New York](docs/images/sample-watch.jpg)
+
 ## High detail
 
-**High detail**, in Settings, in Options and on the website, draws the metal and the markers with finer edges, which shows when the watch is close. It takes about 65 MB more memory in the app, and a download of 2.6 MB on the website.
+**High detail**, in Settings, in Options and on the website, draws the metal and the markers with finer edges, which shows when the watch is close. It takes up to about 65 MB more memory in the app, and a download of up to 2.6 MB on the website.
 
 ## The website
 
-[notarisj.github.io/gmt-master](https://notarisj.github.io/gmt-master/) shows the same watch in a browser. **Screen Saver** plays the same shots as the app, with the time and date beside the watch. **Watch** is the watch alone, to turn, zoom and click the bezel. Its settings are the app's (the time and date, the bezel sound, how often the view changes, High detail, a time server and the second time zone), a switch to dim the lights, and the time zone the watch shows, which is the visitor's own unless they choose another.
+[notarisj.github.io/gmt-master](https://notarisj.github.io/gmt-master/) shows the same watch in a browser. **Screen Saver** plays the same shots as the app, with the time and date beside the watch. **Watch** is the watch alone, to turn, zoom and click the bezel. Its settings are the app's (the watch, the time and date, the bezel sound, how often the view changes, High detail, a time server and the second time zone), a switch to dim the lights, and the time zone the watch shows, which is the visitor's own unless they choose another.
 
 On an iPhone or iPad, open it in Safari and choose Share ▸ Add to Home Screen, and it becomes an app of its own, full screen, which also works without a network.
 
@@ -89,7 +99,7 @@ Browsers can't use NTP, so a time server for the website is an `https` address t
 
 With milliseconds it's quicker and more exact.
 
-It's plain HTML, CSS and JavaScript in `Website/`, with nothing to install. To publish a change, which needs the 3D model:
+It's plain HTML, CSS and JavaScript in `Website/`, with nothing to install. To publish a change:
 
 ```sh
 Tools/publish-website.sh
@@ -97,18 +107,13 @@ Tools/publish-website.sh
 
 ## Build
 
-The 3D model isn't here, as its license doesn't allow it to be passed on. Put your own at `Model/Rolex.rkassets`, a Reality Composer Pro folder whose parts have the names that `WatchScene.swift` and `Magnifier.swift` look for. Then encrypt it for the app, once and after every change to it:
+Get the 3D models ready first, once and after every change to one:
 
 ```sh
 swift Tools/seal-model.swift
 ```
 
-The smoother parts, for both levels of detail, come from the high-poly file the model was bought with. The app works without them, and then has no High detail switch. The website needs them:
-
-```sh
-swiftc -O Tools/make-detailed-parts.swift -o /tmp/make-detailed-parts
-/tmp/make-detailed-parts <high-poly file>.FBX
-```
+The GMT-Master's model isn't here, as its license doesn't allow it to be passed on. Without it, the app and the website have GMT Automatic alone. To put in a watch of your own, see [docs/MODEL.md](docs/MODEL.md).
 
 Open `GMT Master.xcodeproj` in Xcode (made with Xcode 27.3) and build the `GMT Master` scheme. It makes `GMT Master.app`, with the screen saver inside. The `GMT Master Screen Saver Only` scheme makes the one without the window and the wallpaper.
 
@@ -129,6 +134,7 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/WatchRenderView.swift` | Draws the scene, frame by frame |
 | `GMT Master/FramePacing.swift` | Picks an even frame rate |
 | `GMT Master/WatchScene.swift`, `StudioLighting.swift` | The model, its materials and the lights |
+| `GMT Master/WatchModel.swift` | The watches to choose from, and their outlines |
 | `GMT Master/WatchParts.swift` | The smoother parts, for both levels of detail |
 | `GMT Master/Magnifier.swift` | The glass lens over the date |
 | `GMT Master/MeshMerging.swift` | Joins still parts of the model, so that they cost less to draw |
@@ -141,11 +147,14 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/ClockOverlay.swift` | The time and date text |
 | `GMT Master App/` | The app: its window, Settings and the wallpaper |
 | `GMT Master Screen Saver Only/` | The app that holds only the screen saver |
+| `Sample Watch/` | The model of GMT Automatic, and the script that makes it |
+| `docs/MODEL.md`, `MODEL-PROMPT.md` | What the model of a watch has to be like, and a prompt to have an AI design one |
 | `Tools/release.sh` | Makes the downloads |
-| `Tools/make-detailed-parts.swift` | Makes the smoother parts from the high-poly file |
-| `Tools/seal-model.swift` | Encrypts the 3D model for the app |
+| `Tools/make-detailed-parts.swift` | Makes the parts for High detail from a finer version of a model |
+| `Tools/check-model.swift` | Checks a model against [docs/MODEL.md](docs/MODEL.md) |
+| `Tools/seal-model.swift` | Gets the 3D models ready for the app, encrypted |
 | `Website/` | The website: `choreography.js`, `movement.js` and `orbit.js` are translations of the app's own files, and `renderer.js` draws the watch |
-| `Tools/pack-web-model.swift` | Packs and encrypts the 3D model for the website |
+| `Tools/pack-web-model.swift` | Packs and encrypts the 3D models for the website |
 | `Tools/make-web-icons.swift` | Makes the website's icons from the app's |
 | `Tools/publish-website.sh` | Puts the website on GitHub Pages |
 | `Tools/make-bezel-sound.swift` | Makes the clicks of the bezel |
@@ -157,4 +166,4 @@ See the [changelog](CHANGELOG.md) for what changed in each version.
 
 This is a personal project. It isn't made, endorsed or approved by Rolex. Rolex and GMT-Master are trademarks of Rolex.
 
-The code, the two fonts and the sound of the bezel are under the [MIT License](LICENSE). The 3D model, the pictures made from it, and the names and logos of Rolex aren't. The model is based on one that was bought, and may not be taken out of the app, passed on or used on its own.
+The code, the two fonts, the sound of the bezel and GMT Automatic with its model are under the [MIT License](LICENSE). The 3D model of the GMT-Master, the pictures made from it, and the names and logos of Rolex aren't. That model is based on one that was bought, and may not be taken out of the app, passed on or used on its own.

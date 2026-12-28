@@ -107,10 +107,10 @@ export function layoutFor(width, height, showsClock) {
 }
 
 /// One place for the camera to stand through each shot, in running order.
-export function framingsFor(layout, reduceMotion = false, shotDuration = standardShotDuration) {
+export function framingsFor(layout, outline, reduceMotion = false, shotDuration = standardShotDuration) {
   // From the clock's first appearance to its last.
   const moments = [2.4, 3.2, 4.5, 7, shotDuration / 3, (shotDuration * 5) / 9, (shotDuration * 7) / 9, shotDuration - 2];
-  return shots.map((shot) => framing(moments.map((t) => poseOf(shot, t, reduceMotion, shotDuration)), shot.side, layout));
+  return shots.map((shot) => framing(moments.map((t) => poseOf(shot, t, reduceMotion, shotDuration)), shot.side, layout, outline));
 }
 
 /// Half the lens's vertical angle.
@@ -120,7 +120,7 @@ export const orientationOf = (pose) =>
   multiply(multiply(rotation(pose.yaw, [0, 1, 0]), rotation(-pose.pitch, [1, 0, 0])), rotation(pose.roll, [0, 0, 1]));
 
 /// Where the camera stands for a whole shot, so that the watch never runs under the clock.
-function framing(poses, side, layout) {
+function framing(poses, side, layout, outline) {
   // Which way the watch lies from the middle: left or right, up or down.
   const outward = (layout.isStacked ? 1 : -1) * (side === "left" ? 1 : -1);
   let distance = 1;
@@ -166,31 +166,6 @@ class Allowed {
   keepBelow(point, depth, limit) { this.lower = Math.max(this.lower, point - limit * depth); }
   nearest(wish) { return this.lower <= this.upper ? clamp(wish, this.lower, this.upper) : null; }
 }
-
-/// Points around the outside of the model: x towards 3 o'clock, y towards 12, z out of the dial.
-const outline = (() => {
-  const parts = [];
-  for (let step = 0; step < 24; step++) {
-    const angle = (step / 24) * 2 * Math.PI;
-    for (const z of [0.0016, -0.0027]) {
-      parts.push({ position: [0.0201 * Math.cos(angle), 0.0201 * Math.sin(angle), z], isDial: true });
-    }
-  }
-  for (const offset of [0.0033, -0.0033]) {
-    parts.push({ position: [0.0238, offset, -0.0052], isDial: true }, { position: [0.0238, 0, -0.0052 + offset], isDial: true });
-  }
-  // Half the width, then height and depth, going round the case and bracelet.
-  const ring = [
-    [0.0105, 0.0241, -0.0025], [0.0105, 0.0241, -0.0093], [0.01, 0.0288, -0.0068], [0.01, 0.031, -0.014],
-    [0.0092, 0.035, -0.023], [0.0092, 0.035, -0.031], [0.0075, 0.0335, -0.04], [0.0075, 0.0282, -0.049],
-    [0.0084, 0.02, -0.054], [0.0084, 0.0095, -0.0562], [0.0084, -0.013, -0.0562], [0.0084, -0.024, -0.053],
-    [0.0084, -0.024, -0.0462], [0.0075, -0.0295, -0.0493], [0.0075, -0.0342, -0.04], [0.0092, -0.0356, -0.031],
-    [0.0092, -0.035, -0.0215], [0.01, -0.031, -0.014], [0.01, -0.0288, -0.0068], [0.0105, -0.0241, -0.0093],
-    [0.0105, -0.0241, -0.0025],
-  ];
-  for (const [half, y, z] of ring) parts.push({ position: [half, y, z] }, { position: [-half, y, z] });
-  return parts;
-})();
 
 /// Where the camera is, from what it looks at and how it's framed.
 export function cameraFor(pose, framing, aspect) {

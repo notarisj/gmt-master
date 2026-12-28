@@ -1,17 +1,24 @@
 #!/usr/bin/env swift
-// Takes the metal parts and the markers from the high-poly file the model was bought with, where their edges are rounded
-// and smooth. They have the same places as in the model, so they only have to be put in instead. The model itself, with
-// everything that was changed in it since, stays as it is.
+// Makes the finer parts for the High detail setting. They have the same places as in the model, so they only have to be
+// put in instead.
 //
-// Usage: swiftc -O Tools/make-detailed-parts.swift -o <somewhere> && <somewhere> <high-poly .FBX>
+// Usage: swiftc -O Tools/make-detailed-parts.swift -o <somewhere> && <somewhere> <file> [model .rkassets]
+// Tools/seal-model.swift runs it by itself for a finer version called watch-detail.usdz.
 //
-// Reads   that file, and Model/Rolex.rkassets
-// Writes  Model/parts.bin, with about as many triangles as the model's own parts have
-//         Model/detail.bin, finer and with the bracelet too, for the High detail setting
+// With a .usdz, the same watch with more triangles: takes the meshes that have the same names as the model's, as they
+// are. docs/MODEL.md says what it has to be like.
+// With the high-poly .FBX the present model was bought with: takes the metal parts and the markers, where their edges are
+// rounded and smooth, and makes them lighter. The model itself, with everything that was changed in it since, stays as it
+// is.
+//
+// Reads   that file, and the model: Model/Rolex.rkassets unless another is named
+// Writes  detail.bin beside the model, for the High detail setting
+//         parts.bin, only from the .FBX: smoother parts for every day, with about as many triangles as the model's
 //         for Tools/seal-model.swift and Tools/pack-web-model.swift. Keep them out of any public repository.
 //
 // The bought parts have many times the triangles they need, as every surface is divided as finely as its sharpest edge.
 // This takes out those that change the shape and what is mirrored in it the least.
+import CryptoKit
 import Foundation
 import ModelIO
 import simd
@@ -403,13 +410,98 @@ func planes(_ values: [Int32]) -> Data {
     return Data([0, 8, 16].flatMap { shift in steps.map { UInt8(truncatingIfNeeded: $0 >> shift) } })
 }
 
-guard CommandLine.arguments.count == 2 else { fail("Say where the high-poly .FBX is") }
+/// Tells the model from any other. Parts made for another one don't fit it, and are left alone.
+func mark(of model: URL) throws -> Data {
+    let inside = try FileManager.default.contentsOfDirectory(at: model, includingPropertiesForKeys: nil)
+    guard let file = inside.first(where: { ["usdz", "usdc", "usd"].contains($0.pathExtension) }) else { fail("There is no model in \(model.path)") }
+    return Data(SHA256.hash(data: try Data(contentsOf: file)))
+}
+
+extension Mesh {
+    /// - Returns: nil if it has several materials, as a part can only have one.
+    init?(_ mesh: MDLMesh) {
+        guard let parts = mesh.submeshes as? [MDLSubmesh], parts.count == 1, let part = parts.first else { return nil }
+        guard let places = mesh.vertexAttributeData(forAttributeNamed: MDLVertexAttributePosition, as: .float3),
+              let directions = mesh.vertexAttributeData(forAttributeNamed: MDLVertexAttributeNormal, as: .float3),
+              part.geometryType == .triangles else { fail("\(mesh.name) has no normals, or isn't made of triangles") }
+        let toRoot = MDLTransform.globalTransform(with: mesh, atTime: 0)
+        for i in 0..<mesh.vertexCount {
+            let p = (places.dataStart + i * places.stride).loadUnaligned(as: (Float, Float, Float).self)
+            let n = (directions.dataStart + i * directions.stride).loadUnaligned(as: (Float, Float, Float).self)
+            let place = toRoot * SIMD4(p.0, p.1, p.2, 1) * 1_000, direction = toRoot * SIMD4(n.0, n.1, n.2, 0)
+            points.append([Double(place.x), Double(place.y), Double(place.z)])
+            normals.append(simd_normalize([Double(direction.x), Double(direction.y), Double(direction.z)]))
+        }
+        let indices = part.indexBuffer(asIndexType: .uInt32).map().bytes.bindMemory(to: UInt32.self, capacity: part.indexCount)
+        triangles = stride(from: 0, to: part.indexCount, by: 3).map { i in
+            SIMD3(Int32(indices[i]), Int32(indices[i + 1]), Int32(indices[i + 2]))
+        }
+    }
+
+    var bounds: (low: SIMD3<Double>, high: SIMD3<Double>) {
+        (points.reduce(points[0], simd_min), points.reduce(points[0], simd_max))
+    }
+}
+
+func meshes(in file: URL) -> [String: MDLMesh] {
+    let asset = MDLAsset(url: file)
+    // Keeps the asset for as long as its meshes.
+    assets.append(asset)
+    return Dictionary((asset.childObjects(of: MDLMesh.self) as? [MDLMesh] ?? []).map { ($0.name, $0) }) { first, _ in first }
+}
+var assets: [MDLAsset] = []
+
+guard (2...3).contains(CommandLine.arguments.count) else { fail("Say where the finer model is") }
+let finer = URL(fileURLWithPath: CommandLine.arguments[1])
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let models = try FileManager.default.contentsOfDirectory(at: root.appending(path: "Model/Rolex.rkassets"), includingPropertiesForKeys: nil)
-guard let model = models.first(where: { $0.pathExtension == "usdz" }) else { fail("There is no model") }
-let asset = MDLAsset(url: model)
-let own = Dictionary((asset.childObjects(of: MDLMesh.self) as? [MDLMesh] ?? []).map { ($0.name, $0) }) { first, _ in first }
-let bought = try pieces(in: URL(fileURLWithPath: CommandLine.arguments[1]))
+let model = CommandLine.arguments.count == 3 ? URL(fileURLWithPath: CommandLine.arguments[2]) : root.appending(path: "Model/Rolex.rkassets")
+let models = try FileManager.default.contentsOfDirectory(at: model, includingPropertiesForKeys: nil)
+guard let modelFile = models.first(where: { ["usdz", "usdc", "usd"].contains($0.pathExtension) }) else { fail("There is no model") }
+let own = meshes(in: modelFile), modelMark = try mark(of: model)
+
+/// Every part by name, for WatchParts.swift to read.
+func write(_ parts: [(name: String, mesh: Mesh)], as name: String) throws {
+    var file = modelMark
+    func add<T>(_ value: T) { withUnsafeBytes(of: value) { file.append(contentsOf: $0) } }
+    add(UInt32(parts.count))
+    for (part, whole) in parts {
+        let name = Data(part.utf8)
+        add(UInt32(name.count))
+        file.append(name)
+        add(UInt32(whole.points.count))
+        add(UInt32(whole.triangles.count))
+        // In metres, as the model is, and to a thousandth of a mm: 16 bits of the way across the part.
+        let (low, high) = whole.bounds
+        let middle = (low + high) / 2, scale = (high - low).max() / 2
+        for number in [middle.x, middle.y, middle.z, scale] { add(Float(number / 1_000)) }
+        for i in 0..<3 { file.append(planes(whole.points.map { Int32((($0[i] - middle[i]) / scale * 32_767).rounded()) })) }
+        for i in 0..<3 { file.append(planes(whole.normals.map { Int32(($0[i] * 32_767).rounded()) })) }
+        file.append(planes(whole.triangles.flatMap { [$0.x, $0.y, $0.z] }))
+    }
+    print(name, parts.reduce(0) { $0 + $1.mesh.triangles.count }, "triangles")
+    try file.write(to: model.deletingLastPathComponent().appending(path: "\(name).bin"), options: .atomic)
+}
+
+if finer.pathExtension.lowercased() != "fbx" {
+    var parts: [(name: String, mesh: Mesh)] = []
+    for (name, mesh) in meshes(in: finer).sorted(by: { $0.key < $1.key }) {
+        guard let old = own[name] else { print("\(name): not in the model, left out"); continue }
+        guard let new = Mesh(mesh), let present = Mesh(old) else { print("\(name): has several materials, left out"); continue }
+        // The lens is bent by the app, from the model's own.
+        guard new.triangles.count > present.triangles.count, name != "Crystal_Cyclops_Mesh" else { continue }
+        let (a, b) = (new.bounds, present.bounds)
+        guard max(simd_abs(a.low - b.low).max(), simd_abs(a.high - b.high).max()) < 0.3 else {
+            fail("\(name) isn't in the same place, or not as large, as in the model")
+        }
+        print(name, "had", present.triangles.count, "now", new.triangles.count)
+        parts.append((name, new))
+    }
+    guard !parts.isEmpty else { fail("No mesh in it has a name of the model's and more triangles") }
+    try write(parts, as: "detail")
+    exit(0)
+}
+
+let bought = try pieces(in: finer)
 let trimmed = sources.map { source in
     guard let mesh = own[source.part] else { fail("The model has no part \(source.part)") }
     let surface = Surface(mesh)
@@ -420,11 +512,8 @@ let trimmed = sources.map { source in
 }
 
 for version in versions {
-    var file = Data(), total = 0
-    func add<T>(_ value: T) { withUnsafeBytes(of: value) { file.append(contentsOf: $0) } }
     let used = zip(sources, trimmed).filter { source, _ in !version.leavesOut.contains { source.part.hasPrefix($0) } }
-    add(UInt32(used.count))
-    for (source, pieces) in used {
+    try write(used.map { source, pieces in
         var whole = Mesh()
         for piece in pieces {
             let lighter = simplified(piece, tolerance: version.tolerance), first = Int32(whole.points.count)
@@ -432,23 +521,9 @@ for version in versions {
             whole.normals += lighter.normals
             whole.triangles += lighter.triangles.map { $0 &+ SIMD3(repeating: first) }
         }
-        total += whole.triangles.count
         let had = (own[source.part]!.submeshes as? [MDLSubmesh] ?? []).reduce(0) { $0 + $1.indexCount / 3 }
         print(version.file, source.part, "bought", source.pieces.reduce(0) { $0 + bought[$1]!.triangles.count },
               "own", had, "now", whole.triangles.count)
-        let name = Data(source.part.utf8)
-        add(UInt32(name.count))
-        file.append(name)
-        add(UInt32(whole.points.count))
-        add(UInt32(whole.triangles.count))
-        // In metres, as the model is, and to a thousandth of a mm: 16 bits of the way across the part.
-        let low = whole.points.reduce(whole.points[0], simd_min), high = whole.points.reduce(whole.points[0], simd_max)
-        let middle = (low + high) / 2, scale = (high - low).max() / 2
-        for number in [middle.x, middle.y, middle.z, scale] { add(Float(number / 1_000)) }
-        for i in 0..<3 { file.append(planes(whole.points.map { Int32((($0[i] - middle[i]) / scale * 32_767).rounded()) })) }
-        for i in 0..<3 { file.append(planes(whole.normals.map { Int32(($0[i] * 32_767).rounded()) })) }
-        file.append(planes(whole.triangles.flatMap { [$0.x, $0.y, $0.z] }))
-    }
-    print(version.file, total, "triangles")
-    try file.write(to: root.appending(path: "Model/\(version.file).bin"), options: .atomic)
+        return (source.part, whole)
+    }, as: version.file)
 }

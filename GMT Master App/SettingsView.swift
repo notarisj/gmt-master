@@ -6,8 +6,17 @@ struct SettingsView: View {
     @State private var loginItem = LoginItem()
     @Environment(\.openURL) private var openURL
 
+    private let watches = WatchModel.available(in: .main)
+
     var body: some View {
         Form {
+            if watches.count > 1 {
+                Section {
+                    Picker("Watch", selection: $wallpaper.settings.version.watch) {
+                        ForEach(watches) { Text($0.name) }
+                    }
+                }
+            }
             Section {
                 LabeledContent("Second time zone") {
                     SecondZonePicker(selection: $wallpaper.settings.secondTimeZoneIdentifier)
@@ -21,9 +30,9 @@ struct SettingsView: View {
             } footer: {
                 Text("The name of an NTP server, such as time.apple.com.")
             }
-            if WatchParts.areAvailable(in: .main, isDetailed: true) {
+            if wallpaper.settings.version.hasDetail(in: .main) {
                 Section {
-                    Toggle("High detail", isOn: $wallpaper.settings.isDetailed)
+                    Toggle("High detail", isOn: $wallpaper.settings.version.isDetailed)
                 } footer: {
                     Text("Finer edges on the metal, for looking closely. It takes more memory.")
                 }

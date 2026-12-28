@@ -7,7 +7,7 @@ import RealityKit
 @MainActor
 final class WatchModelView: NSView {
     var settings: SaverSettings {
-        didSet { if settings.isDetailed != oldValue.isDetailed, scene != nil || loading != nil { reload() } }
+        didSet { if settings.version != oldValue.version, scene != nil || loading != nil { reload() } }
     }
     var playsBezelSound: Bool
     /// Whether the studio is lit. In the dark the markers glow.
@@ -155,9 +155,9 @@ final class WatchModelView: NSView {
     /// What there is goes on being drawn until the other is ready.
     private func reload() {
         loading?.cancel()
-        loading = Task { [weak self, isDetailed = settings.isDetailed] in
+        loading = Task { [weak self, version = settings.version] in
             do {
-                let scene = try await WatchScene.load(from: .main, isDetailed: isDetailed)
+                let scene = try await WatchScene.load(version, from: .main)
                 guard !Task.isCancelled, let self else { return }
                 let renderer = try RealityRenderer()
                 renderer.entities.append(contentsOf: [scene.root])

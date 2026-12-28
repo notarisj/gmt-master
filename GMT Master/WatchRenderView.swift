@@ -13,9 +13,9 @@ final class WatchRenderView: NSView, Performer {
     /// The time zone read on the bezel; nil leaves it at 12.
     var secondTimeZone: TimeZone?
 
-    /// Whether it's drawn with the finer parts.
-    var isDetailed = false {
-        didSet { if isDetailed != oldValue, scene != nil || loading != nil { reload() } }
+    /// Which watch is drawn, and how finely.
+    var version = WatchVersion() {
+        didSet { if version != oldValue, scene != nil || loading != nil { reload() } }
     }
 
     /// Seconds each shot lasts, on every display.
@@ -167,9 +167,9 @@ final class WatchRenderView: NSView, Performer {
     /// What there is goes on being drawn until the other is ready.
     private func reload() {
         loading?.cancel()
-        loading = Task { [weak self, isDetailed] in
+        loading = Task { [weak self, version] in
             do {
-                let scene = try await WatchScene.load(from: Bundle(for: WatchRenderView.self), isDetailed: isDetailed)
+                let scene = try await WatchScene.load(version, from: Bundle(for: WatchRenderView.self))
                 guard !Task.isCancelled, let self else { return }
                 let renderer = try RealityRenderer()
                 renderer.entities.append(contentsOf: [scene.root])
@@ -180,6 +180,8 @@ final class WatchRenderView: NSView, Performer {
                 self.renderer = renderer
                 isBlank = false
                 self.scene = scene
+                // Another watch may need another place.
+                self.framings = nil
                 self.loading = nil
             } catch {
                 // Once stopped, `loading` belongs to a later start.
@@ -251,7 +253,7 @@ final class WatchRenderView: NSView, Performer {
             BezelSound.shared.play()
         }
         let layout = ScreenLayout(aspect: size.width / size.height, content: role.content)
-        let shots = framings.flatMap { $0.layout == layout ? $0.shots : nil } ?? choreography.framings(for: layout)
+        let shots = framings.flatMap { $0.layout == layout ? $0.shots : nil } ?? choreography.framings(for: layout, of: scene.model)
         framings = (layout, shots)
         scene.apply(frame, framing: shots[frame.shotIndex % shots.count], reading: reading, aspect: layout.aspect)
 

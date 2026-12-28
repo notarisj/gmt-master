@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4 (28 December 2026)
+
+- There's a second watch to choose: GMT Automatic, an original design. Choose it under Watch, in Settings for the window and the wallpaper, in Options for the screen saver, and in the website's Settings.
+- Its 3D model is in the repository, with the script that makes it, as a template for other watches. `docs/MODEL.md` says what a model has to be like, and `Tools/check-model.swift` checks one.
+- The app and the website can be built without the bought model of the GMT-Master.
+
 ## 3.3 (28 December 2026)
 
 - The ring round the bezel, the crown and the markers have smooth, rounded edges in place of jagged ones. It costs no more to draw.

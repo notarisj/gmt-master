@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Puts Website/ on GitHub Pages, as the only commit of the gh-pages branch. Needs the 3D model, which goes there encrypted
-# and is in no other branch. With a folder, only puts the finished site there:
+# Puts Website/ on GitHub Pages, as the only commit of the gh-pages branch. The 3D models go there encrypted;
+# the bought one is in no other branch. With a folder, only puts the finished site there:
 #   Tools/publish-website.sh [folder]
 set -euo pipefail
 ROOT="${0:A:h:h}"
@@ -21,9 +21,11 @@ touch "$WORK/.nojekyll"
 
 cd "$WORK"
 # The service worker keeps these, under a name that changes whenever one of them does.
-FILES=(index.html download.html style.css manifest.webmanifest watch.bin watch-key.js js/*.js fonts/* sounds/* images/icon*.png images/download-*.jpg)
-# It keeps the finer model only for those who choose it.
-VERSION=$(cat $FILES watch-detail.bin service-worker.js | shasum -a 256 | cut -c1-12)
+FIRST=$(print -l watch.bin(N) sample.bin(N) | head -1)
+FILES=(index.html download.html style.css manifest.webmanifest $FIRST watch-key.js js/*.js fonts/* sounds/* images/icon*.png images/download-*.jpg)
+sed -i '' "s|href=\"watch.bin\"|href=\"$FIRST\"|" index.html
+# It keeps the other models only for those who choose them.
+VERSION=$(cat $FILES *.bin(N) service-worker.js | shasum -a 256 | cut -c1-12)
 sed -i '' -e "s/VERSION/$VERSION/" -e "s|FILES|\"${(j:", ":)FILES}\"|" service-worker.js
 [[ $# -gt 0 ]] && exit
 

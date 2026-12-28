@@ -55,7 +55,7 @@ struct Framing {
     }
 
     /// - Parameter poses: the camera at moments through the time the clock shows.
-    init(poses: [CameraPose], side: Shot.Side, layout: ScreenLayout) {
+    init(poses: [CameraPose], side: Shot.Side, layout: ScreenLayout, outline: WatchOutline) {
         // Which way the watch lies from the middle: left or right, up or down.
         let outward = layout.isStacked ? (side == .left ? 1.0 : -1) : (side == .left ? -1.0 : 1)
         while distance < 5 {
@@ -63,7 +63,7 @@ struct Framing {
             for pose in poses {
                 let turn = Self.orientation(of: pose).inverse
                 let far = pose.distance * distance
-                for part in Self.outline {
+                for part in outline.points {
                     let point = turn.act(part.position - pose.target)
                     // Half the picture's height at this point's depth, against the target's.
                     let depth = (far - point.z) / far
@@ -100,33 +100,4 @@ struct Framing {
 
         func nearest(to wish: Double) -> Double? { lower <= upper ? min(max(wish, lower), upper) : nil }
     }
-
-    // MARK: - The watch's outline
-
-    private struct Part {
-        var position: SIMD3<Double>
-        var isDial = false
-    }
-
-    /// Points around the outside of the model, in metres: x towards 3 o'clock, y towards 12, z out of the dial.
-    private static let outline: [Part] = {
-        let bezel = (0..<24).flatMap { step -> [Part] in
-            let angle = Double(step) / 24 * 2 * .pi
-            return [0.0016, -0.0027].map { Part(position: [0.0201 * cos(angle), 0.0201 * sin(angle), $0], isDial: true) }
-        }
-        let crown = [0.0033, -0.0033].flatMap { offset in
-            [Part(position: [0.0238, offset, -0.0052], isDial: true), Part(position: [0.0238, 0, -0.0052 + offset], isDial: true)]
-        }
-        // Half the width, then height and depth, going round the case and bracelet.
-        let ring: [(Double, Double, Double)] = [
-            (0.0105, 0.0241, -0.0025), (0.0105, 0.0241, -0.0093), (0.0100, 0.0288, -0.0068), (0.0100, 0.0310, -0.0140),
-            (0.0092, 0.0350, -0.0230), (0.0092, 0.0350, -0.0310), (0.0075, 0.0335, -0.0400), (0.0075, 0.0282, -0.0490),
-            (0.0084, 0.0200, -0.0540), (0.0084, 0.0095, -0.0562), (0.0084, -0.0130, -0.0562), (0.0084, -0.0240, -0.0530),
-            (0.0084, -0.0240, -0.0462), (0.0075, -0.0295, -0.0493), (0.0075, -0.0342, -0.0400), (0.0092, -0.0356, -0.0310),
-            (0.0092, -0.0350, -0.0215), (0.0100, -0.0310, -0.0140), (0.0100, -0.0288, -0.0068), (0.0105, -0.0241, -0.0093),
-            (0.0105, -0.0241, -0.0025),
-        ]
-        let bracelet = ring.flatMap { half, y, z in [Part(position: [half, y, z]), Part(position: [-half, y, z])] }
-        return bezel + crown + bracelet
-    }()
 }

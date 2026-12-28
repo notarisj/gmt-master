@@ -6,6 +6,8 @@ import { Renderer } from "./renderer.js";
 import * as sound from "./sound.js";
 import * as exact from "./time.js";
 import { clamp, mix, smooth } from "./vector.js";
+import outlines from "./outlines.js";
+import { sizes } from "../watch-key.js";
 
 const find = (selector) => document.querySelector(selector);
 const canvas = find("#watch");
@@ -13,7 +15,7 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 // MARK: - Settings
 
-const settings = { mode: "saver", showsClock: true, playsSound: true, isLit: true, shotDuration: standardShotDuration, isDetailed: false, followsDevice: true, home: "GMT", hasSecond: false, second: "GMT", timeServer: "" };
+const settings = { mode: "saver", showsClock: true, playsSound: true, isLit: true, shotDuration: standardShotDuration, watch: "watch", isDetailed: false, followsDevice: true, home: "GMT", hasSecond: false, second: "GMT", timeServer: "" };
 try {
   const saved = JSON.parse(localStorage.getItem("settings")) ?? {};
   for (const name of Object.keys(settings)) if (typeof saved[name] === typeof settings[name]) settings[name] = saved[name];
@@ -22,6 +24,9 @@ try {
 }
 if (location.hash === "#watch") settings.mode = "watch";
 if (settings.mode !== "watch") settings.mode = "saver";
+// By the names of their files. Not every website has them all.
+const watches = [["GMT-Master", "watch"], ["GMT Automatic", "sample"]].filter(([, file]) => sizes[file]);
+if (!watches.some(([, file]) => file === settings.watch)) settings.watch = watches[0][1];
 if (!shotDurations.includes(settings.shotDuration)) settings.shotDuration = standardShotDuration;
 for (const name of ["home", "second"]) if (!isKnown(settings[name])) settings[name] = "GMT";
 
@@ -46,6 +51,8 @@ let bezelClicks = new BezelClicks();
 /// How far the hands have to go in the first shot.
 let handsAway = null;
 let framings = null;
+/// The one that is drawn, which a moment after another is chosen is still the last.
+let shownWatch = settings.watch;
 const orbit = new Orbit();
 const bezel = new BezelGrip();
 /// How much of the studio's light is left with the lights off.
@@ -109,8 +116,8 @@ function playSaver(time, delta) {
   const brightness = frame.light * mix(darkness, 1, smooth(light));
 
   const layout = layoutFor(innerWidth, innerHeight, settings.showsClock);
-  const wish = [layout.aspect, layout.showsClock, reducedMotion.matches, settings.shotDuration].join();
-  if (framings?.wish !== wish) framings = { wish, shots: framingsFor(layout, reducedMotion.matches, settings.shotDuration) };
+  const wish = [layout.aspect, layout.showsClock, reducedMotion.matches, settings.shotDuration, shownWatch].join();
+  if (framings?.wish !== wish) framings = { wish, shots: framingsFor(layout, outlines[shownWatch], reducedMotion.matches, settings.shotDuration) };
   renderer.draw({
     camera: cameraFor(frame.camera, framings.shots[frame.shotIndex], layout.aspect),
     angles, light: brightness, lightAngle: frame.lightAngle, lume: frame.glow * (1 - brightness) ** 2,
@@ -364,7 +371,7 @@ function showZones() {
 function openSettings() {
   find("#shows-clock").checked = settings.showsClock;
   find("#plays-sound").checked = settings.playsSound;
-  find("#is-detailed").checked = settings.isDetailed;
+  showModel();
   find("#shot-duration").value = settings.shotDuration;
   showZones();
   showServer(!timeServers.some((server) => server[1] === settings.timeServer));
@@ -409,28 +416,49 @@ function changed(name, value) {
 }
 
 find("#settings-button").addEventListener("click", openSettings);
-const detailNote = find("#detail-note");
-const usualDetailNote = detailNote.textContent;
 
-/// What there is goes on being drawn until the other is here.
-async function useDetail(isDetailed) {
-  changed("isDetailed", isDetailed);
-  detailNote.textContent = isDetailed ? "Loading…" : usualDetailNote;
-  const isWanted = () => settings.isDetailed === isDetailed;
+find("#watch-row").hidden = watches.length < 2;
+find("#which-watch").replaceChildren(...watches.map(([name, file]) => new Option(name, file)));
+const [watchNote, detailNote] = [find("#watch-note"), find("#detail-note")];
+
+/// The file of the model that is wanted. Not every watch has a finer one.
+const wantedFile = () => (settings.isDetailed && sizes[`${settings.watch}-detail`] ? `${settings.watch}-detail` : settings.watch);
+
+function showModel() {
+  const detailSize = sizes[`${settings.watch}-detail`];
+  find("#which-watch").value = settings.watch;
+  find("#is-detailed").checked = settings.isDetailed;
+  find("#detail-row").hidden = !detailSize;
+  watchNote.textContent = "";
+  detailNote.textContent = `Finer edges up close. Downloads ${detailSize} MB`;
+}
+
+/// Changes the watch, or how finely it's drawn. What there is goes on being drawn until the other is here.
+async function useModel(name, value, note) {
+  const before = settings[name];
+  changed(name, value);
+  showModel();
+  // Until the first one is here, there is nothing to change. It looks again when it is.
+  if (!isReady) return;
+  const [file, watch] = [wantedFile(), settings.watch];
+  const isWanted = () => wantedFile() === file;
+  note.textContent = "Loading…";
   try {
-    // Until the first one is here, there is nothing to change. It looks again when it is.
-    if (isReady) await renderer.change(isDetailed ? detailedModel : standardModel, isWanted);
-    if (isWanted()) detailNote.textContent = usualDetailNote;
+    await renderer.change(`${file}.bin`, isWanted);
+    if (!isWanted()) return;
+    shownWatch = watch;
+    showModel();
   } catch (error) {
     console.error(error);
     if (!isWanted()) return;
-    changed("isDetailed", !isDetailed);
-    find("#is-detailed").checked = !isDetailed;
-    detailNote.textContent = "It couldn’t be loaded. Try again later.";
+    changed(name, before);
+    showModel();
+    note.textContent = "It couldn’t be loaded. Try again later.";
   }
 }
 
-find("#is-detailed").addEventListener("change", (event) => useDetail(event.target.checked));
+find("#which-watch").addEventListener("change", (event) => useModel("watch", event.target.value, watchNote));
+find("#is-detailed").addEventListener("change", (event) => useModel("isDetailed", event.target.checked, detailNote));
 find("#shows-clock").addEventListener("change", (event) => changed("showsClock", event.target.checked));
 find("#plays-sound").addEventListener("change", (event) => changed("playsSound", event.target.checked));
 const durationText = (seconds) => {
@@ -595,25 +623,32 @@ function fail(error) {
   find("#message").hidden = false;
 }
 
-const [standardModel, detailedModel] = ["watch.bin", "watch-detail.bin"];
-
+/// Without a network there may be only another one than the one that is wanted.
 async function loadWatch() {
-  if (!settings.isDetailed) return renderer.load(standardModel);
-  // Without a network there may be only the other one.
-  return renderer.load(detailedModel).catch(() => renderer.load(standardModel));
+  const wanted = wantedFile();
+  const files = new Set([wanted, settings.watch, ...watches.map(([, file]) => file)]);
+  for (const file of files) {
+    try {
+      await renderer.load(`${file}.bin`);
+      shownWatch = file.replace("-detail", "");
+      return wanted;
+    } catch (error) {
+      if (file === [...files].at(-1)) throw error;
+    }
+  }
 }
 
 async function load() {
   isReady = false;
-  const { isDetailed } = settings;
   try {
-    await Promise.all([loadWatch(), document.fonts.load('10px "Watch Numerals"', "0"), document.fonts.load('10px "Zulu Slab"')]);
+    const [wanted] = await Promise.all([loadWatch(), document.fonts.load('10px "Watch Numerals"', "0"), document.fonts.load('10px "Zulu Slab"')]);
     lastFrame = null;
     clock.shown = "";
     isReady = true;
     find("#message").hidden = true;
     wakeControls();
-    if (settings.isDetailed !== isDetailed) useDetail(settings.isDetailed);
+    // Something else was chosen meanwhile.
+    if (wantedFile() !== wanted) useModel("watch", settings.watch, watchNote);
   } catch (error) {
     fail(error);
   }

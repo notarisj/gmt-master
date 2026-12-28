@@ -2,8 +2,8 @@ import Foundation
 import RealityKit
 import simd
 
-/// The metal parts and the markers with rounded, smooth edges, to put in place of the model's own. There are two sets, the
-/// finer one for the High detail setting. Tools/make-detailed-parts.swift makes them.
+/// The metal parts and the markers with rounded, smooth edges, to put in place of the model's own. A watch can have two sets,
+/// the finer one for the High detail setting. Tools/make-detailed-parts.swift makes them.
 struct WatchParts: Sendable {
     private struct Part: Sendable {
         var name: String
@@ -13,13 +13,6 @@ struct WatchParts: Sendable {
     }
 
     private let parts: [Part]
-
-    static func fileName(isDetailed: Bool) -> String { isDetailed ? "WatchDetail" : "WatchParts" }
-
-    /// Not every build has them: they're made from a file that isn't in the repository.
-    static func areAvailable(in bundle: Bundle, isDetailed: Bool) -> Bool {
-        bundle.resource(fileName(isDetailed: isDetailed), withExtension: "model") != nil
-    }
 
     /// - Parameter file: as Tools/make-detailed-parts.swift writes it.
     init(_ file: Data) throws {
@@ -48,7 +41,7 @@ struct WatchParts: Sendable {
     /// Puts them in place of the model's own.
     @MainActor
     func apply(to watch: Entity) throws {
-        // Their places are the bought model's, which is lying on its back in the scene.
+        // Their places are as in the model's file, where the watch lies on its back.
         guard let model = watch.findEntity(named: "Watch") else { throw WatchSceneError.missingPart("Watch") }
         for part in parts {
             guard let entity = model.findEntity(named: part.name), var shape = entity.components[ModelComponent.self] else {

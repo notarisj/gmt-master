@@ -16,12 +16,14 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT"
 swift "$ROOT/Tools/seal-model.swift"
 
+# Without the paths of this Mac that the compiler leaves for debugging.
 release() {
   local scheme="$1" name="$2" build="$WORK/$2"
   xcodebuild -quiet -project "$ROOT/GMT Master.xcodeproj" -scheme "$scheme" -configuration Release \
     -derivedDataPath "$build" -destination "generic/platform=macOS" \
     ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
     CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="${SIGN_IDENTITY:-Developer ID Application}" \
+    DEPLOYMENT_POSTPROCESSING=YES STRIP_STYLE=debugging \
     CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO OTHER_CODE_SIGN_FLAGS="--timestamp" build
 
   local app="$build/Build/Products/Release/GMT Master.app"

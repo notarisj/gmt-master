@@ -1,13 +1,17 @@
 #!/usr/bin/env swift
-// Packs the 3D model for the website: only what is drawn, in a format of its own, compressed and encrypted.
+// Packs the 3D models for the website: only what is drawn, in a format of its own, compressed and encrypted.
 //
 // Usage: swift Tools/pack-web-model.swift
 //
-// Reads   Model/Rolex.rkassets, and Model/web-key, which is made the first time
-//         Model/parts.bin, detail.bin, the smoother parts from Tools/make-detailed-parts.swift
-// Writes  Website/watch.bin, Website/watch-detail.bin for the High detail setting, and Website/watch-key.js
+// Run Tools/seal-model.swift first, which makes the finer parts.
 //
-// None of these belong in the main branch.
+// Reads   the model in Sample Watch, and the one in Model if there is one
+//         parts.bin, detail.bin beside them, the smoother parts, if there are any for them
+//         Model/web-key, which is made the first time
+// Writes  Website/sample.bin, watch.bin, and sample-detail.bin, watch-detail.bin for High detail
+//         Website/watch-key.js
+//
+// None of what it writes belongs in the main branch.
 import CryptoKit
 import Foundation
 import RealityKit
@@ -15,6 +19,13 @@ import RealityKit
 func fail(_ reason: String) -> Never {
     FileHandle.standardError.write(Data("error: \(reason)\n".utf8))
     exit(1)
+}
+
+/// Tells the model from any other. Parts made for another one don't fit it, and are left alone.
+func mark(of model: URL) throws -> Data {
+    let inside = try FileManager.default.contentsOfDirectory(at: model, includingPropertiesForKeys: nil)
+    guard let file = inside.first(where: { ["usdz", "usdc", "usd"].contains($0.pathExtension) }) else { fail("There is no model in \(model.path)") }
+    return Data(SHA256.hash(data: try Data(contentsOf: file)))
 }
 
 /// What moves together, or is drawn together. Website/js/renderer.js has the same order.
@@ -198,18 +209,9 @@ func pack() async throws {
     let work = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     try files.createDirectory(at: work, withIntermediateDirectories: true)
     defer { try? files.removeItem(at: work) }
-    let compiled = work.appending(path: "Rolex.reality")
-    let compiler = Process()
-    compiler.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-    compiler.arguments = ["realitytool", "compile", "--platform", "macosx", "--deployment-target", "26.0",
-                          "-o", compiled.path, root.appending(path: "Model/Rolex.rkassets").path]
-    try compiler.run()
-    compiler.waitUntilExit()
-    guard compiler.terminationStatus == 0 else { fail("The model couldn't be compiled") }
-
-    let watch = try await Entity(contentsOf: compiled)
     let keyFile = root.appending(path: "Model/web-key")
     if !files.fileExists(atPath: keyFile.path) {
+        try files.createDirectory(at: keyFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         let made = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
         guard files.createFile(atPath: keyFile.path, contents: made, attributes: [.posixPermissions: 0o600]) else {
             fail("Couldn't save \(keyFile.path)")
@@ -217,17 +219,46 @@ func pack() async throws {
     }
     let key = try Data(contentsOf: keyFile)
     guard key.count == 32 else { fail("The key at \(keyFile.path) isn't 32 bytes long") }
-    try "export default [\(key.map(String.init).joined(separator: ","))];\n"
-        .write(to: root.appending(path: "Website/watch-key.js"), atomically: true, encoding: .utf8)
 
-    for (file, name) in [("parts", "watch"), ("detail", "watch-detail")] {
-        smootherParts = smootherParts(in: try Data(contentsOf: root.appending(path: "Model/\(file).bin")))
-        let body = try packed(watch)
-        let packed = try (body as NSData).compressed(using: .zlib) as Data  // raw deflate
-        try AES.GCM.seal(packed, using: SymmetricKey(data: key)).combined!
-            .write(to: root.appending(path: "Website/\(name).bin"), options: .atomic)
-        print("\(name): \(body.count) bytes, \(packed.count) packed")
+    /// In MB, by the name of the file, for the website to know what there is.
+    var sizes: [String] = []
+    for (folder, name) in [("Model", "watch"), ("Sample Watch", "sample")] {
+        for kind in ["", "-detail"] { try? files.removeItem(at: root.appending(path: "Website/\(name)\(kind).bin")) }
+        let folder = root.appending(path: folder)
+        let inside = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        guard let model = inside.first(where: { $0.pathExtension == "rkassets" }) else { continue }
+        let watch = try await compiled(model, in: work), modelMark = try mark(of: model)
+        for (file, kind) in [("parts", ""), ("detail", "-detail")] {
+            let parts = (try? Data(contentsOf: folder.appending(path: "\(file).bin"))).flatMap { $0.prefix(32) == modelMark ? $0 : nil }
+            if kind == "-detail", parts == nil {
+                if files.fileExists(atPath: folder.appending(path: "watch-detail.usdz").path) { fail("Run Tools/seal-model.swift first") }
+                break
+            }
+            smootherParts = parts.map { smootherParts(in: Data($0.dropFirst(32))) } ?? [:]
+            let body = try packed(watch)
+            let packed = try (body as NSData).compressed(using: .zlib) as Data  // raw deflate
+            try AES.GCM.seal(packed, using: SymmetricKey(data: key)).combined!
+                .write(to: root.appending(path: "Website/\(name)\(kind).bin"), options: .atomic)
+            sizes.append("\"\(name)\(kind)\": \(max((Double(packed.count) / 100_000).rounded() / 10, 0.1))")
+            print("\(name)\(kind): \(body.count) bytes, \(packed.count) packed")
+        }
     }
+    try "export default [\(key.map(String.init).joined(separator: ","))];\nexport const sizes = { \(sizes.joined(separator: ", ")) };\n"
+        .write(to: root.appending(path: "Website/watch-key.js"), atomically: true, encoding: .utf8)
+}
+
+/// As Xcode does it.
+@MainActor
+func compiled(_ model: URL, in work: URL) async throws -> Entity {
+    let compiled = work.appending(path: "\(UUID().uuidString).reality")
+    let compiler = Process()
+    compiler.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    compiler.arguments = ["realitytool", "compile", "--platform", "macosx", "--deployment-target", "26.0",
+                          "-o", compiled.path, model.path]
+    try compiler.run()
+    compiler.waitUntilExit()
+    guard compiler.terminationStatus == 0 else { fail("The model in \(model.path) couldn't be compiled") }
+    return try await Entity(contentsOf: compiled)
 }
 
 Task { @MainActor in

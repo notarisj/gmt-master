@@ -9,6 +9,8 @@ import simd
 final class WatchScene {
     let root = Entity()
     let camera = Entity()
+    /// Which watch it is.
+    let model: WatchModel
 
     private let lights = Entity()
     private let watch: Entity
@@ -48,12 +50,14 @@ final class WatchScene {
     /// The model and studio, read once and shared by every display's copy of the scene.
     @MainActor
     private final class Assets {
+        let model: WatchModel
         let watch: Entity
         /// What can be seen through the lens over the date.
         let surroundings: [Entity]
         let environment: EnvironmentResource
 
-        init(watch: Entity, parts: WatchParts?, environment: EnvironmentResource) throws {
+        init(model: WatchModel, watch: Entity, parts: WatchParts?, environment: EnvironmentResource) throws {
+            self.model = model
             self.environment = environment
             try parts?.apply(to: watch)
             surroundings = try Magnifier.surroundings(in: watch)
@@ -67,29 +71,28 @@ final class WatchScene {
         weak var assets: Assets?
     }
 
-    /// By whether they have the finer parts.
-    private static var loading: [Bool: Task<Assets, any Error>] = [:]
+    private static var loading: [WatchVersion: Task<Assets, any Error>] = [:]
     /// Kept for as long as some scene uses them.
-    private static var loaded: [Bool: Loaded] = [:]
+    private static var loaded: [WatchVersion: Loaded] = [:]
     private let assets: Assets
 
     /// - Parameters:
     ///   - bundle: the saver's own bundle; `Bundle.main` is the system process hosting it.
-    ///   - isDetailed: whether with the finer parts, if this build has them.
-    static func load(from bundle: Bundle, isDetailed: Bool) async throws -> WatchScene {
-        let isDetailed = isDetailed && WatchParts.areAvailable(in: bundle, isDetailed: true)
-        if let assets = loaded[isDetailed]?.assets { return try WatchScene(assets) }
-        let task = loading[isDetailed] ?? Task {
+    ///   - version: which watch, or the nearest to it that this build has.
+    static func load(_ version: WatchVersion, from bundle: Bundle) async throws -> WatchScene {
+        let version = version.available(in: bundle)
+        if let assets = loaded[version]?.assets { return try WatchScene(assets) }
+        let task = loading[version] ?? Task {
             // However it ends, the next start may have to try again.
-            defer { loading[isDetailed] = nil }
-            async let watch = SealedModel.load(from: bundle)
-            async let parts = SealedModel.loadParts(from: bundle, isDetailed: isDetailed)
+            defer { loading[version] = nil }
+            async let watch = SealedModel.load(version.watch, from: bundle)
+            async let parts = SealedModel.loadParts(of: version, from: bundle)
             async let environment = StudioLighting.environment()
-            let assets = try await Assets(watch: watch, parts: parts, environment: environment)
-            loaded[isDetailed] = Loaded(assets: assets)
+            let assets = try await Assets(model: version.watch, watch: watch, parts: parts, environment: environment)
+            loaded[version] = Loaded(assets: assets)
             return assets
         }
-        loading[isDetailed] = task
+        loading[version] = task
         let assets = try await task.value
         // Putting a scene together is work too, and the view may have gone by now.
         try Task.checkCancellation()
@@ -98,6 +101,7 @@ final class WatchScene {
 
     private init(_ assets: Assets) throws {
         self.assets = assets
+        model = assets.model
         watch = assets.watch.clone(recursive: true)
         hourHand = try Hand("HourHand", in: watch)
         minuteHand = try Hand("MinuteHand", in: watch)
@@ -204,34 +208,25 @@ final class WatchScene {
     }
 }
 
-extension Bundle {
-    /// One of the watch's files. The screen saver has them; the app that contains it uses the same ones.
-    func resource(_ name: String, withExtension type: String) -> URL? {
-        if let url = url(forResource: name, withExtension: type) { return url }
-        return builtInPlugInsURL.flatMap { Bundle(url: $0.appending(path: "GMT Master Screen Saver.appex")) }?
-            .url(forResource: name, withExtension: type)
-    }
-}
-
-/// The 3D model, encrypted by Tools/seal-model.swift. It's only ever decrypted in memory.
+/// The 3D models, encrypted by Tools/seal-model.swift. They're only ever decrypted in memory.
 @MainActor
 private enum SealedModel {
     /// The system's screen saver process may run for days. Mapped, the file stays readable if an update replaces the saver
     /// meanwhile, and takes no memory of its own.
     private static var sealed: [String: Data] = [:]
 
-    static func load(from bundle: Bundle) async throws -> Entity {
-        let model = try open(file("Watch", in: bundle))
+    static func load(_ watch: WatchModel, from bundle: Bundle) async throws -> Entity {
+        let model = try open(file(watch.fileName, in: bundle))
         if #available(macOS 27.0, *) {
             return try await Entity(from: model, contentType: .realityFile)
         }
         return try await Entity(from: model)
     }
 
-    /// - Returns: nil if this build has none, and shows the model's own.
-    static func loadParts(from bundle: Bundle, isDetailed: Bool) async throws -> WatchParts? {
-        guard WatchParts.areAvailable(in: bundle, isDetailed: isDetailed) else { return nil }
-        let file = try file(WatchParts.fileName(isDetailed: isDetailed), in: bundle)
+    /// - Returns: nil if there are none, and the model's own are shown.
+    static func loadParts(of version: WatchVersion, from bundle: Bundle) async throws -> WatchParts? {
+        guard version.hasParts(in: bundle) else { return nil }
+        let file = try file(version.partsName, in: bundle)
         // Away from the main thread, which may be drawing meanwhile.
         return try await Task.detached {
             try WatchParts(unpacked(open(file)))
