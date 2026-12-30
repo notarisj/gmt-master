@@ -1,6 +1,7 @@
-import { cameraFor, ending, frameAt, framingsFor, layoutFor, shotDurations, standardShotDuration } from "./choreography.js";
+import { cameraFor, ending, frameAt, framingsFor, layoutFor, settledAt, shotDurations, standardShotDuration } from "./choreography.js";
 import { BezelClicks, BezelTurn, homeZone, isKnown, readingAt, settingOffset } from "./movement.js";
 import { BezelGrip, Orbit } from "./orbit.js";
+import { Passage, between } from "./passage.js";
 import places from "./places.js";
 import { Renderer } from "./renderer.js";
 import * as sound from "./sound.js";
@@ -46,6 +47,9 @@ const secondZone = () => (settings.hasSecond ? settings.second : null);
 const chosenHome = () => (settings.followsDevice ? homeZone() : settings.home);
 let home = chosenHome();
 let elapsed = 0;
+/// The end of the shot that the watch is leaving, or coming to. Another mustn't begin on the way.
+let lastMoment = 0;
+const passage = new Passage(settings.mode === "watch" ? 1 : 0);
 let bezelTurn = new BezelTurn();
 let bezelClicks = new BezelClicks();
 /// How far the hands have to go in the first shot.
@@ -81,7 +85,7 @@ function step(timestamp) {
   requestAnimationFrame(step);
   if (!isReady) return;
   // Half as many are enough for the hands alone.
-  const isBusy = settings.mode === "saver" || orbit.isMoving || bezel.isMoving || light !== (settings.isLit ? 1 : 0) || timestamp - lastTouch < 1000;
+  const isBusy = settings.mode === "saver" || passage.isMoving || orbit.isMoving || bezel.isMoving || light !== (settings.isLit ? 1 : 0) || timestamp - lastTouch < 1000;
   if (lastFrame !== null && timestamp - lastFrame < 1000 / (isBusy ? 60 : 30) - 4) return;
   const delta = lastFrame === null ? 0 : Math.min((timestamp - lastFrame) / 1000, 0.1);
   lastFrame = timestamp;
@@ -93,54 +97,55 @@ export function advance(delta) {
   resize();
   exact.advance(delta);
   const time = exact.now();
-  if (settings.mode === "saver") playSaver(time, delta);
-  else showWatch(time, delta);
+  passage.advance(delta);
+  dim(delta);
+  const place = passage.place;
+  const aspect = innerWidth / innerHeight;
+  // On the way from one to the other, both go on.
+  const isSaver = settings.mode === "saver";
+  const saver = isSaver || passage.isMoving ? saverView(time, delta) : null;
+  const watch = !isSaver || passage.isMoving ? watchView(delta, aspect) : null;
+  const view = saver && watch ? between(saver, watch, place) : saver ?? watch;
+
+  const angles = readingAt(time, view.setting, home, secondZone());
+  angles.bezel = bezelTurn.angle(angles.bezel, delta) + view.bezel;
+  if (bezelClicks.hasClicked(angles.bezel) && settings.playsSound && (watch || saver.isLit)) sound.play();
+  renderer.draw({ camera: cameraFor(view.pose, view.framing, aspect), angles, light: view.light, lightAngle: view.lightAngle, lume: view.lume });
+
+  // The time and date come once the watch has made room for them.
+  clock.isVisible = isSaver && saver.showsClock && place < 0.25;
+  if (saver && place < 0.25) clock.side = saver.side;
   updateClock(time);
 }
 
 /// As the app's WatchRenderView.
-function playSaver(time, delta) {
-  elapsed += delta;
+function saverView(time, delta) {
+  elapsed = passage.isMoving ? Math.min(elapsed + delta, lastMoment) : elapsed + delta;
   const frame = frameAt(elapsed, reducedMotion.matches, settings.shotDuration);
-  let setting = 0;
-  if (frame.setting > 0) {
-    handsAway ??= settingOffset(time, home);
-    setting = frame.setting * handsAway;
-  }
-  const angles = readingAt(time, setting, home, secondZone());
-  angles.bezel = bezelTurn.angle(angles.bezel, delta) + frame.bezel;
-  if (bezelClicks.hasClicked(angles.bezel) && settings.playsSound && frame.light > 0.05) sound.play();
-
+  if (frame.setting > 0) handsAway ??= settingOffset(time, home);
   // The lights of the shot, unless they've been turned off.
-  dim(delta);
   const brightness = frame.light * mix(darkness, 1, smooth(light));
 
   const layout = layoutFor(innerWidth, innerHeight, settings.showsClock);
   const wish = [layout.aspect, layout.showsClock, reducedMotion.matches, settings.shotDuration, shownWatch].join();
   if (framings?.wish !== wish) framings = { wish, shots: framingsFor(layout, outlines[shownWatch], reducedMotion.matches, settings.shotDuration) };
-  renderer.draw({
-    camera: cameraFor(frame.camera, framings.shots[frame.shotIndex], layout.aspect),
-    angles, light: brightness, lightAngle: frame.lightAngle, lume: frame.glow * (1 - brightness) ** 2,
-  });
-  clock.side = frame.side;
-  clock.isVisible = settings.showsClock && frame.clock > 0.02;
+  return {
+    pose: frame.camera, framing: framings.shots[frame.shotIndex],
+    light: brightness, lightAngle: frame.lightAngle, lume: frame.glow * (1 - brightness) ** 2,
+    setting: frame.setting > 0 ? frame.setting * handsAway : 0, bezel: frame.bezel,
+    isLit: frame.light > 0.05, side: frame.side, showsClock: settings.showsClock && frame.clock > 0.02,
+  };
 }
 
 /// As the app's WatchModelView.
-function showWatch(time, delta) {
+function watchView(delta, aspect) {
   orbit.advance(delta);
   bezel.advance(delta);
-  dim(delta);
-  const angles = readingAt(time, 0, home, secondZone());
-  angles.bezel = bezelTurn.angle(angles.bezel, delta) + bezel.angle;
-  if (bezelClicks.hasClicked(angles.bezel) && settings.playsSound) sound.play();
   const brightness = mix(leastLight, 1, smooth(light));
-  const aspect = innerWidth / innerHeight;
-  renderer.draw({
-    camera: cameraFor(orbit.pose, orbit.framing(aspect), aspect),
-    angles, light: brightness, lightAngle: 0, lume: (1 - brightness) ** 2,
-  });
-  clock.isVisible = false;
+  return {
+    pose: orbit.pose, framing: orbit.framing(aspect),
+    light: brightness, lightAngle: 0, lume: (1 - brightness) ** 2, setting: 0, bezel: bezel.angle,
+  };
 }
 
 /// Takes the lights up or down.
@@ -257,18 +262,40 @@ function setMode(mode, isFirst = false) {
   body.classList.toggle("is-watch", mode === "watch");
   find(`input[value="${mode}"]`).checked = true;
   find("#fullscreen").hidden = !document.fullscreenEnabled;
-  // Each opens in the dark, from the start.
+  if (isFirst || reducedMotion.matches || !isReady) open(mode);
+  else move(mode);
+  if (!isFirst) {
+    history.replaceState(null, "", mode === "watch" ? "#watch" : location.pathname + location.search);
+    save();
+  }
+  wakeControls();
+}
+
+/// Begins in the dark, from the start.
+function open(mode) {
+  passage.settle(mode === "watch" ? 1 : 0);
+  if (mode === "watch") orbit.reset(false);
   elapsed = 0;
   handsAway = null;
   // The screen saver's shots bring their own lights up.
   light = mode === "saver" && settings.isLit ? 1 : 0;
   leastLight = 0;
   bezelClicks = new BezelClicks();
-  if (!isFirst) {
-    history.replaceState(null, "", mode === "watch" ? "#watch" : location.pathname + location.search);
-    save();
+}
+
+/// The watch goes there from where it is.
+function move(mode) {
+  const isUnderway = passage.isMoving;
+  if (mode === "watch") {
+    orbit.reset(isUnderway);
+    bezel.reset();
+    leastLight = darkness;
+  } else if (!isUnderway) {
+    elapsed = settledAt;
+    orbit.unwind(frameAt(elapsed, false, settings.shotDuration).camera.yaw);
   }
-  wakeControls();
+  lastMoment = (Math.floor(elapsed / settings.shotDuration) + 1) * settings.shotDuration - 0.01;
+  passage.go(mode === "watch" ? 1 : 0);
 }
 
 function setLights(isLit) {
@@ -537,7 +564,8 @@ let pinch = null;
 /// From -1 to 1 across and up the view.
 const placeOf = (event) => [(event.clientX / innerWidth) * 2 - 1, 1 - (event.clientY / innerHeight) * 2];
 const aspect = () => innerWidth / innerHeight;
-const onBezel = (event) => orbit.placeOnBezel(placeOf(event), aspect());
+/// Not until the watch is where it's going.
+const onBezel = (event) => (passage.isMoving ? null : orbit.placeOnBezel(placeOf(event), aspect()));
 const isWatch = () => settings.mode === "watch";
 
 function fingers() {

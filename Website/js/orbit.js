@@ -66,6 +66,12 @@ export class Orbit {
     this.#travel({ yaw, pitch: restingPitch, zoom: 1, offset: [0, 0] }, takesTime ? 0.7 : 0);
   }
 
+  /// Counts the whole turns away, so that the way to `yaw` is the shorter one. It looks the same.
+  unwind(yaw) {
+    this.#journey = null;
+    this.yaw = yaw + remainder(this.yaw - yaw, 360);
+  }
+
   #travel(to, duration) {
     this.hold();
     if (duration === 0) Object.assign(this, to);

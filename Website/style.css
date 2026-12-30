@@ -34,7 +34,7 @@ canvas.is-held { cursor: grabbing; }
   transition: opacity 1.6s ease-in-out, filter 1.6s ease-in-out;
 }
 .clock.is-shown { opacity: 1; filter: none; }
-.is-watch .clock { transition-duration: 0.2s; }
+.is-watch .clock { transition-duration: 0.4s; }
 .clock .time { color: rgb(255 255 255 / 0.92); font-family: "Watch Numerals", "Zulu Slab", serif; line-height: 1.1; }
 .clock .time small { font-family: "Zulu Slab", serif; font-size: 0.36em; }
 .clock .date { color: rgb(255 255 255 / 0.62); letter-spacing: 0.125em; margin-right: -0.125em; }

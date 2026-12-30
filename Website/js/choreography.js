@@ -17,6 +17,8 @@ export const shotDurations = [20, 45, 60, 120, 300];
 export const standardShotDuration = 45;
 /// Seconds at the end of a shot when the lights are down and only the glow is left, fading.
 export const ending = 1.9;
+/// Seconds into the first shot when the lights are up, the hands are set and the camera has come to rest.
+export const settledAt = 7;
 
 const shots = [
   // Three-quarter portrait.
