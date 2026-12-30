@@ -264,6 +264,7 @@ function setMode(mode, isFirst = false) {
   find("#fullscreen").hidden = !document.fullscreenEnabled;
   if (isFirst || reducedMotion.matches || !isReady) open(mode);
   else move(mode);
+  dropWatch();
   if (!isFirst) {
     history.replaceState(null, "", mode === "watch" ? "#watch" : location.pathname + location.search);
     save();
@@ -564,9 +565,18 @@ let pinch = null;
 /// From -1 to 1 across and up the view.
 const placeOf = (event) => [(event.clientX / innerWidth) * 2 - 1, 1 - (event.clientY / innerHeight) * 2];
 const aspect = () => innerWidth / innerHeight;
-/// Not until the watch is where it's going.
-const onBezel = (event) => (passage.isMoving ? null : orbit.placeOnBezel(placeOf(event), aspect()));
-const isWatch = () => settings.mode === "watch";
+const onBezel = (event) => orbit.placeOnBezel(placeOf(event), aspect());
+/// Whether the watch is in the visitor's hands. Not until it has arrived.
+const isInHand = () => settings.mode === "watch" && !passage.isMoving;
+
+/// Whatever was held is let go of, without a push.
+function dropWatch() {
+  pointers.clear();
+  bezel.letGo();
+  drag = null;
+  pinch = null;
+  canvas.classList.remove("is-held", "is-on-bezel");
+}
 
 function fingers() {
   const [a, b] = [...pointers.values()];
@@ -574,7 +584,7 @@ function fingers() {
 }
 
 canvas.addEventListener("pointerdown", (event) => {
-  if (!isWatch() || event.button !== 0) return;
+  if (!isInHand() || event.button !== 0) return;
   canvas.setPointerCapture(event.pointerId);
   pointers.set(event.pointerId, event);
   touch();
@@ -592,7 +602,7 @@ canvas.addEventListener("pointerdown", (event) => {
 });
 
 canvas.addEventListener("pointermove", (event) => {
-  if (!isWatch()) return;
+  if (!isInHand()) return;
   if (!pointers.has(event.pointerId)) {
     const place = event.pointerType === "mouse" && onBezel(event);
     canvas.classList.toggle("is-on-bezel", Boolean(place) && BezelGrip.isOnRing(place));
@@ -630,10 +640,11 @@ function letGo(event) {
 canvas.addEventListener("pointerup", letGo);
 canvas.addEventListener("pointercancel", letGo);
 
-canvas.addEventListener("dblclick", () => { if (isWatch()) resetView(); });
+canvas.addEventListener("dblclick", () => { if (isInHand()) resetView(); });
 canvas.addEventListener("wheel", (event) => {
-  if (!isWatch()) return;
+  if (settings.mode !== "watch") return;
   event.preventDefault();
+  if (!isInHand()) return;
   touch();
   const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
   // Pinching a trackpad comes as small turns of the wheel with Control held.
@@ -665,7 +676,7 @@ addEventListener("keydown", (event) => {
   if (name === "f") return toggleFullScreen();
   if (name === "l") return setLights(!settings.isLit);
   // The arrows also move between the two modes while those have the keyboard.
-  if (!isWatch() || !keys[name] || (event.target.matches("input") && name.startsWith("Arrow"))) return;
+  if (!isInHand() || !keys[name] || (event.target.matches("input") && name.startsWith("Arrow"))) return;
   event.preventDefault();
   touch();
   keys[name]();
