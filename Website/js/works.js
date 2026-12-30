@@ -297,11 +297,13 @@ export class Spring {
     for (let i = 0; i < this.#along.length; i++) {
       const along = this.#along[i];
       const angle = (spring.outer_angle - sweep * (1 - along)) / degrees;
-      const [c, s] = [Math.cos(angle), Math.sin(angle)];
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
       const radius = at(radii, along) + this.#beside[i];
       points[i * 3] = x + radius * c;
       points[i * 3 + 2] = z + radius * s;
-      const [out, on] = [this.#normals[i * 2], this.#normals[i * 2 + 1]];
+      const out = this.#normals[i * 2];
+      const on = this.#normals[i * 2 + 1];
       normals[i * 3] = out * c - on * s;
       normals[i * 3 + 2] = out * s + on * c;
     }

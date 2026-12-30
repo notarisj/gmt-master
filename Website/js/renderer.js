@@ -240,12 +240,6 @@ function unfolded(x, y) {
   return normalize([n[0] + (n[0] >= 0 ? -under : under), n[1] + (n[1] >= 0 ? -under : under), n[2]]);
 }
 
-function folded([x, y, z]) {
-  const sum = Math.abs(x) + Math.abs(y) + Math.abs(z);
-  const [a, b] = [x / sum, y / sum];
-  return z >= 0 ? [a, b] : [(1 - Math.abs(b)) * (a >= 0 ? 1 : -1), (1 - Math.abs(a)) * (b >= 0 ? 1 : -1)];
-}
-
 // MARK: - Where the parts are
 
 // The model's file has the watch on its back, in mm: x, y and z there are x, -z and y here.
@@ -382,6 +376,8 @@ export class Renderer {
   #lens;
   #picture;
   #chosen = null;
+  /// The finish that's set for drawing.
+  #dressed = null;
   /// What was drawn last: the pieces, where they were, and the camera. For `partAt`.
   #shown = null;
   /// What the lens's picture was last drawn for.
@@ -525,7 +521,8 @@ export class Renderer {
         this.#lens = { centre: [...edges.map(([low, high]) => (low + high) / 2), 0], reach, radius: Math.max(...reach) * 1.5 };
       }
     }
-    return pieces;
+    // Those of the same finish one after the other, which saves setting it for each.
+    return pieces.sort((a, b) => finishes.indexOf(a.finish) - finishes.indexOf(b.finish));
   }
 
   /// A piece whose points move among themselves.
@@ -557,8 +554,16 @@ export class Renderer {
     const bend = (amount) => {
       if (!spring.bend(amount, points, normals)) return;
       for (let i = 0; i < count; i++) {
-        const [x, y, z] = [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]];
-        data.set([x / 1000, z / 1000, -y / 1000, ...folded([normals[i * 3], normals[i * 3 + 2], -normals[i * 3 + 1]])], i * 5);
+        data[i * 5] = points[i * 3] / 1000;
+        data[i * 5 + 1] = points[i * 3 + 2] / 1000;
+        data[i * 5 + 2] = -points[i * 3 + 1] / 1000;
+        // The other way round from `unfolded`. It happens for every frame, so it makes nothing to be cleared away.
+        const x = normals[i * 3];
+        const y = normals[i * 3 + 2];
+        const z = -normals[i * 3 + 1];
+        const sum = Math.abs(x) + Math.abs(y) + Math.abs(z);
+        data[i * 5 + 3] = z >= 0 ? x / sum : (1 - Math.abs(y) / sum) * (x >= 0 ? 1 : -1);
+        data[i * 5 + 4] = z >= 0 ? y / sum : (1 - Math.abs(x) / sum) * (y >= 0 ? 1 : -1);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
@@ -786,6 +791,7 @@ export class Renderer {
     gl.uniformMatrix4fv(uniforms.camera, false, matrix);
     gl.uniform1f(uniforms.opacity, 1);
     this.#lume = look.lume;
+    this.#dressed = null;
   }
 
   #lume = 0;
@@ -793,18 +799,28 @@ export class Renderer {
   #drawPiece(piece, place, specular = piece.finish.specular ?? 0.5) {
     const gl = this.#gl;
     const { uniforms } = this.#programs.watch;
-    const { color, metallic, roughness, coat = 0, glows, isClear = false } = piece.finish;
     gl.uniform4fv(uniforms.box, piece.box);
     gl.uniformMatrix4fv(uniforms.part, false, place);
+    const isChosen = piece.name === this.#chosen;
+    const { finish } = piece;
+    if (this.#dressed?.finish !== finish || this.#dressed.isChosen !== isChosen || this.#dressed.specular !== specular) {
+      this.#dress(finish, isChosen, specular);
+      this.#dressed = { finish, isChosen, specular };
+    }
+    gl.bindVertexArray(piece.array);
+    gl.drawElements(gl.TRIANGLES, piece.corners, gl.UNSIGNED_SHORT, 0);
+  }
+
+  #dress({ color, metallic, roughness, coat = 0, glows, isClear = false }, isChosen, specular) {
+    const gl = this.#gl;
+    const { uniforms } = this.#programs.watch;
     gl.uniform3fv(uniforms.color, color.map(linear));
     gl.uniform3f(uniforms.surface, metallic, roughness, 0.08 * specular);
     gl.uniform2f(uniforms.coat, coat, coatRoughness);
     // Chromalight: off-white by day, blue in the dark.
-    const more = piece.name === this.#chosen ? (isClear ? 0.03 : 0.12) : 0;
+    const more = isChosen ? (isClear ? 0.03 : 0.12) : 0;
     gl.uniform3fv(uniforms.glow, [0.16, 0.6, 1].map((value) => (glows ? linear(value) * this.#lume * 1.1 : 0) + more));
     gl.uniform1i(uniforms.isClear, isClear ? 1 : 0);
-    gl.bindVertexArray(piece.array);
-    gl.drawElements(gl.TRIANGLES, piece.corners, gl.UNSIGNED_SHORT, 0);
   }
 
   #drawClear(places, pieces) {
