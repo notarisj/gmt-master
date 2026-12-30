@@ -24,7 +24,12 @@ final class WatchScene {
     private var look: Magnifier.Look?
     private var lumeParts: [LumePart] = []
     private var shownLume = -1.0
-    private var shownDay = 0
+    private var shownDate = -1.0
+    /// The movement, if it was asked for.
+    private let inside: WatchInside?
+    var mechanism: Mechanism? { inside?.mechanism }
+    /// What stands out, and how it was before.
+    private var highlighted: (part: String, plain: [(entity: Entity, model: ModelComponent)])?
 
     /// A part that turns about the centre of the dial. All are modelled at 12 o'clock, the date wheel at 1.
     @MainActor private struct Hand {
@@ -55,14 +60,21 @@ final class WatchScene {
         /// What can be seen through the lens over the date.
         let surroundings: [Entity]
         let environment: EnvironmentResource
+        let motion: MovementMotion?
 
-        init(model: WatchModel, watch: Entity, parts: WatchParts?, environment: EnvironmentResource) throws {
+        init(model: WatchModel, watch: Entity, parts: WatchParts?, movement: MovementParts?,
+             environment: EnvironmentResource) throws {
             self.model = model
+            motion = movement?.motion
             self.environment = environment
             try parts?.apply(to: watch)
             surroundings = try Magnifier.surroundings(in: watch)
-            try watch.mergeStillMeshes(moving: Set(Magnifier.handNames + ["Bezel"]),
-                                       kept: ["Crystal_Cyclops_Mesh"])
+            let kept: Set = ["Crystal_Cyclops_Mesh"]
+            if let movement {
+                try WatchInside.prepare(watch, with: movement, kept: kept)
+            } else {
+                try watch.mergeStillMeshes(moving: Set(Magnifier.handNames + ["Bezel"]), kept: kept)
+            }
             self.watch = watch
         }
     }
@@ -87,8 +99,10 @@ final class WatchScene {
             defer { loading[version] = nil }
             async let watch = SealedModel.load(version.watch, from: bundle)
             async let parts = SealedModel.loadParts(of: version, from: bundle)
+            async let movement = SealedModel.loadMovement(of: version, from: bundle)
             async let environment = StudioLighting.environment()
-            let assets = try await Assets(model: version.watch, watch: watch, parts: parts, environment: environment)
+            let assets = try await Assets(model: version.watch, watch: watch, parts: parts, movement: movement,
+                                          environment: environment)
             loaded[version] = Loaded(assets: assets)
             return assets
         }
@@ -109,12 +123,13 @@ final class WatchScene {
         gmtHand = try Hand("GmtHand", in: watch)
         bezel = try Hand("Bezel", in: watch)
         dateWheel = try Hand("DateWheel", in: watch)
+        inside = try assets.motion.map { [watch] in try WatchInside(watch, motion: $0) }
 
         var light = ImageBasedLightComponent(source: .single(assets.environment), intensityExponent: -20)
         light.inheritsRotation = true
         lights.components.set(light)
 
-        camera.components.set(PerspectiveCameraComponent(near: 0.005, far: 2, fieldOfViewInDegrees: Self.fieldOfView))
+        camera.components.set(PerspectiveCameraComponent(near: 0.005, far: 4, fieldOfViewInDegrees: Self.fieldOfView))
 
         root.addChild(watch)
         root.addChild(lights)
@@ -127,16 +142,22 @@ final class WatchScene {
 
     // MARK: - Every frame
 
-    /// - Parameter aspect: the view's width divided by its height.
-    func apply(_ frame: Frame, framing: Framing, reading: DialReading, aspect: Double) {
+    /// - Parameters:
+    ///   - aspect: the view's width divided by its height.
+    ///   - inside: the movement as it is now, if it's to be seen.
+    func apply(_ frame: Frame, framing: Framing, reading: DialReading, aspect: Double, inside: WatchInside.Look? = nil) {
         hourHand.turn(to: reading.hour)
         minuteHand.turn(to: reading.minute)
         secondHand.turn(to: reading.second)
         gmtHand.turn(to: reading.gmt)
         bezel.turn(to: reading.bezel + frame.bezel)
-        if reading.day != shownDay {
-            shownDay = reading.day
-            dateWheel.turn(to: Double(reading.day - 1) / 31 * 2 * .pi)
+        if reading.date != shownDate {
+            shownDate = reading.date
+            dateWheel.turn(to: reading.date)
+        }
+        if let parts = self.inside {
+            parts.show(inside)
+            magnifier.lift = -(inside?.spreading ?? 0) * Layers.distance(of: "Glass") / 1_000
         }
 
         // Exponents are in stops, so black is a very negative one.
@@ -146,7 +167,7 @@ final class WatchScene {
         setLume(frame.lume)
         place(camera: frame.camera, framing: framing, aspect: aspect)
         look = Magnifier.Look(eye: camera.position, up: camera.orientation.act([0, 1, 0]), light: exposure,
-                              lightAngle: frame.lightAngle, lume: shownLume, day: reading.day)
+                              lightAngle: frame.lightAngle, lume: shownLume, date: reading.date)
     }
 
     /// Call after `apply` and just before drawing the scene.
@@ -154,6 +175,54 @@ final class WatchScene {
     func prepare() throws -> [RealityRenderer.MetalEventAction] {
         guard let look else { return [] }
         return try magnifier.update(look)
+    }
+
+    // MARK: - The parts
+
+    /// Makes the first look at what the pointer is on as quick as the others. Call for every frame.
+    func prepareForPointing() { inside?.prepareShape() }
+
+    /// Which part of an open watch is there.
+    /// - Parameters:
+    ///   - point: from -1 to 1 across and up the view.
+    ///   - reach: how far off a small part may be, in half heights of the view.
+    func part(at point: SIMD2<Double>, aspect: Double, reach: Double) -> String? {
+        guard let inside else { return nil }
+        func part(_ point: SIMD2<Double>) -> String? {
+            let ray = SIMD3<Float>(Float(point.x * Framing.halfView * aspect), Float(point.y * Framing.halfView), -1)
+            return inside.part(from: camera.position, along: camera.orientation.act(ray))
+        }
+        if let part = part(point) { return part }
+        for distance in [reach / 2, reach] {
+            for step in 0..<8 {
+                let angle = Double(step) / 4 * .pi
+                if let part = part(point + distance * SIMD2(cos(angle) / aspect, sin(angle))) { return part }
+            }
+        }
+        return nil
+    }
+
+    /// Makes one part stand out a little.
+    func highlight(_ part: String?) {
+        guard highlighted?.part != part else { return }
+        for (entity, model) in highlighted?.plain ?? [] { entity.components.set(model) }
+        highlighted = nil
+        guard let part, let inside else { return }
+        var plain: [(entity: Entity, model: ModelComponent)] = []
+        // The markers' light is for the dark.
+        for entity in inside.entities(of: part) where !lumeParts.contains(where: { $0.entity === entity }) {
+            guard let model = entity.components[ModelComponent.self] else { continue }
+            plain.append((entity, model))
+            var lit = model
+            lit.materials = model.materials.map { material in
+                guard var material = material as? PhysicallyBasedMaterial else { return material }
+                material.emissiveColor = .init(color: .white)
+                material.emissiveIntensity = material.writesDepth ? 0.12 : 0.03
+                return material
+            }
+            entity.components.set(lit)
+        }
+        highlighted = (part, plain)
     }
 
     // MARK: - Camera
@@ -233,6 +302,14 @@ private enum SealedModel {
         }.value
     }
 
+    static func loadMovement(of version: WatchVersion, from bundle: Bundle) async throws -> MovementParts? {
+        guard version.hasMovement else { return nil }
+        let file = try file(version.movementName, in: bundle)
+        return try await Task.detached {
+            try MovementParts(unpacked(open(file)))
+        }.value
+    }
+
     /// NSData can do this too, but leaves several MB behind every time, in a process that may run for days.
     /// - Parameter packed: how many bytes there will be, and the compressed ones.
     nonisolated private static func unpacked(_ packed: Data) throws -> Data {
@@ -291,7 +368,7 @@ enum WatchSceneError: LocalizedError {
 
 /// The finishes of the watch.
 @MainActor
-private enum Finish {
+enum Finish {
     static func named(_ name: String) -> PhysicallyBasedMaterial? {
         switch name {
         case "Steel_Polished": polishedSteel
@@ -306,6 +383,9 @@ private enum Finish {
         case "DateWheel_Ink": dateInk
         case "Rehaut_Steel": innerRing
         case "Sapphire": sapphire
+        case "Brass": brass
+        case "Ruby": ruby
+        case "Steel_Blued": bluedSteel
         default: nil
         }
     }
@@ -328,6 +408,17 @@ private enum Finish {
     static let dateWheel = make(0.93, 0.93, 0.91, metallic: 0, roughness: 0.6)
     static let dateInk = make(0.02, 0.02, 0.02, metallic: 0, roughness: 0.6)
     static let green = make(0.02, 0.42, 0.18, metallic: 0, roughness: 0.3)
+
+    static let brass = make(0.88, 0.70, 0.40, metallic: 1, roughness: 0.28)
+    static let bluedSteel = make(0.16, 0.28, 0.62, metallic: 1, roughness: 0.22)
+
+    /// Of the bearings: made rubies, polished.
+    static let ruby: PhysicallyBasedMaterial = {
+        var material = make(0.62, 0.03, 0.14, metallic: 0, roughness: 0.10)
+        material.clearcoat = 1.0
+        material.clearcoatRoughness = 0.05
+        return material
+    }()
 
     static let ceramic: PhysicallyBasedMaterial = {
         var material = make(0.03, 0.03, 0.035, metallic: 0, roughness: 0.16)

@@ -15,6 +15,10 @@ struct SettingsView: View {
                     Picker("Watch", selection: $wallpaper.settings.version.watch) {
                         ForEach(watches) { Text($0.name) }
                     }
+                } footer: {
+                    if let watch = watches.first(where: { WatchVersion.hasMovement($0, in: .main) }) {
+                        Text("In the window, \(watch.name) also shows its movement.")
+                    }
                 }
             }
             Section {
@@ -38,9 +42,9 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Toggle("Play bezel sound", isOn: $wallpaper.playsBezelSoundInWindow)
+                Toggle("Play sounds", isOn: $wallpaper.playsSoundInWindow)
             } footer: {
-                Text("The bezel clicks as you turn it in the window.")
+                Text("In the window, the bezel clicks as you turn it, and the movement ticks while you look at it.")
             }
             Section("Wallpaper") {
                 Toggle("Show as wallpaper", isOn: $wallpaper.isOn)

@@ -22,9 +22,9 @@ final class Wallpaper {
         didSet { UserDefaults.standard.set(showsDockIcon, forKey: Self.showsDockIconKey) }
     }
 
-    /// Whether the bezel can be heard in the app's window. The wallpaper has a setting of its own.
-    var playsBezelSoundInWindow: Bool {
-        didSet { UserDefaults.standard.set(playsBezelSoundInWindow, forKey: Self.playsBezelSoundInWindowKey) }
+    /// Whether the bezel and the movement can be heard in the app's window. The wallpaper has a setting of its own.
+    var playsSoundInWindow: Bool {
+        didSet { UserDefaults.standard.set(playsSoundInWindow, forKey: Self.playsSoundInWindowKey) }
     }
 
     var settings: SaverSettings {
@@ -38,7 +38,7 @@ final class Wallpaper {
     private static let isOnKey = "ShowsWallpaper"
     private static let showsMenuBarItemKey = "ShowsMenuBarItem"
     private static let showsDockIconKey = "ShowsDockIcon"
-    private static let playsBezelSoundInWindowKey = "PlaysBezelSoundInWindow"
+    private static let playsSoundInWindowKey = "PlaysBezelSoundInWindow"
     @ObservationIgnored private var windows: [WallpaperWindow] = []
     @ObservationIgnored private var displaysAreAsleep = false
 
@@ -46,7 +46,7 @@ final class Wallpaper {
         isOn = UserDefaults.standard.bool(forKey: Self.isOnKey)
         showsMenuBarItem = UserDefaults.standard.object(forKey: Self.showsMenuBarItemKey) as? Bool ?? true
         showsDockIcon = UserDefaults.standard.object(forKey: Self.showsDockIconKey) as? Bool ?? true
-        playsBezelSoundInWindow = UserDefaults.standard.object(forKey: Self.playsBezelSoundInWindowKey) as? Bool ?? true
+        playsSoundInWindow = UserDefaults.standard.object(forKey: Self.playsSoundInWindowKey) as? Bool ?? true
         settings = .load(from: .standard)
         useTimeServer()
 

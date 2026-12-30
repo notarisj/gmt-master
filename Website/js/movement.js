@@ -7,7 +7,7 @@ const formatters = new Map();
 const offsets = new Map();
 
 /// How far a time zone's clocks are ahead of UTC at `time`, in ms.
-function offsetOf(zone, time) {
+export function offsetOf(zone, time) {
   // It never changes within a quarter of an hour.
   const quarter = Math.floor(time / 900_000);
   const known = offsets.get(zone);
@@ -60,7 +60,7 @@ export function readingAt(time, setting, home, second) {
     gmt: (shown / 86_400) * turn,
     // Turning the bezel back an hour's worth makes the same hand read an hour more.
     bezel: second ? remainder((-(offsetOf(second, time) - offsetOf(home, time)) / 86_400_000) * turn, turn) : 0,
-    day: now.day,
+    date: ((now.day - 1) / 31) * turn,
   };
 }
 

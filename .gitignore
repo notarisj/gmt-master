@@ -13,6 +13,7 @@ dist.noindex/
 Model/
 Old Model/
 GMT Master/*.model
+GMT Master App/*.model
 GMT Master/ModelKey.swift
 Sample Watch/*.bin
 Sample Watch/*.usda

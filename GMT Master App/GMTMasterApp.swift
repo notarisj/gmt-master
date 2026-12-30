@@ -31,6 +31,40 @@ struct GMTMasterApp: App {
             }
             CommandGroup(replacing: .help) {}
             CommandGroup(before: .toolbar) {
+                if delegate.windowModel.hasMovement {
+                    Group {
+                        Picker("View", selection: view) {
+                            ForEach(Array(WatchView.allCases.enumerated()), id: \.element) { index, view in
+                                Text(view.name).tag(view)
+                                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                            }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                        Group {
+                            Button("Move Layers Apart") { send(#selector(MainWindowController.spreadLayers)) }
+                                .keyboardShortcut("]", modifiers: [.command, .option])
+                            Button("Move Layers Together") { send(#selector(MainWindowController.gatherLayers)) }
+                                .keyboardShortcut("[", modifiers: [.command, .option])
+                        }
+                        .disabled(delegate.windowModel.view != .exploded)
+                        Menu("Crown") {
+                            Picker("Crown", selection: crown) {
+                                ForEach(CrownPosition.allCases, id: \.self) { Text($0.command) }
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+                            Divider()
+                            Button("Turn Clockwise") { send(#selector(MainWindowController.turnCrownClockwise)) }
+                                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                            Button("Turn Counterclockwise") { send(#selector(MainWindowController.turnCrownCounterclockwise)) }
+                                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                        }
+                        .disabled(delegate.windowModel.view == .outside)
+                    }
+                    .disabled(!delegate.windowModel.isMain)
+                    Divider()
+                }
                 Group {
                     Button("Zoom In") { send(#selector(MainWindowController.zoomIn)) }
                         .keyboardShortcut("+")
@@ -67,6 +101,14 @@ struct GMTMasterApp: App {
         }
     }
 
+    private var view: Binding<WatchView> {
+        Binding { delegate.windowModel.view } set: { delegate.choose($0) }
+    }
+
+    private var crown: Binding<CrownPosition> {
+        Binding { delegate.windowModel.crown } set: { delegate.pullCrown(to: $0) }
+    }
+
     private func send(_ action: Selector) { NSApplication.shared.sendAction(action, to: nil, from: nil) }
 }
 
@@ -98,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func showWindow() {
         if mainWindow == nil {
             let controller = MainWindowController(model: windowModel, settings: wallpaper.settings,
-                                                  playsBezelSound: wallpaper.playsBezelSoundInWindow)
+                                                  playsSound: wallpaper.playsSoundInWindow)
             controller.onClose = { [weak self] in self?.mainWindow = nil }
             mainWindow = controller
         }
@@ -106,6 +148,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateDock()
         NSApp.activate()
     }
+
+    func choose(_ view: WatchView) { mainWindow?.choose(view) }
+    func pullCrown(to position: CrownPosition) { mainWindow?.pullCrown(to: position) }
 
     // MARK: - The Dock
 
@@ -148,9 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         withObservationTracking {
             // Read first, so that it's followed even while there's no window.
             let settings = wallpaper.settings
-            let playsBezelSound = wallpaper.playsBezelSoundInWindow
+            let playsSound = wallpaper.playsSoundInWindow
             mainWindow?.settings = settings
-            mainWindow?.playsBezelSound = playsBezelSound
+            mainWindow?.playsSound = playsSound
             _ = wallpaper.showsDockIcon
             if !wallpaper.isOn, NSApp.activationPolicy() == .accessory, !hasWindow {
                 // Turned off in the menu bar, with nothing else open.

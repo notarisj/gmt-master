@@ -7,8 +7,10 @@
 //
 // Reads   the model in Sample Watch, and the one in Model if there is one
 //         parts.bin, detail.bin beside them, the smoother parts, if there are any for them
+//         movement.bin, movement-detail.bin beside those, the movement inside, if there is one
 //         Model/web-key, which is made the first time
 // Writes  Website/sample.bin, watch.bin, and sample-detail.bin, watch-detail.bin for High detail
+//         Website/sample-movement.bin, sample-movement-detail.bin, for those who look inside
 //         Website/watch-key.js
 //
 // None of what it writes belongs in the main branch.
@@ -31,16 +33,26 @@ func mark(of model: URL) throws -> Data {
 /// What moves together, or is drawn together. Website/js/renderer.js has the same order.
 enum Group: Int, CaseIterable {
     case body, dial, glass, lens, hour, minute, second, gmt, bezel, dateWheel
+    /// Only of a watch with a movement, to be taken off it.
+    case bracelet, back, crown, gaskets, posts
 }
+
+/// Its parts have numbers of their own, from here on.
+let firstOfMovement = 100
 
 /// The finishes, in the order of the ones in Website/js/renderer.js.
 let finishes = ["Steel_Polished", "Steel_Brushed", "Platinum", "Ceramic_Black", "Dial_Black", "Lacquer_Green", "Print_White",
-                "Lume", "DateWheel_White", "DateWheel_Ink", "Rehaut_Steel", "Sapphire"]
+                "Lume", "DateWheel_White", "DateWheel_Ink", "Rehaut_Steel", "Sapphire", "Brass", "Ruby", "Steel_Blued"]
 /// Can be seen through the lens over the date.
 let underLens: Set = ["Dial_Base_Mesh", "Dial_HourTicks_Mesh", "Dial_Print_Mesh", "Marker_Frames_Mesh", "Marker_Lumes_Mesh",
                       "Rehaut_Mesh"]
 let turning: [String: Group] = ["HourHand": .hour, "MinuteHand": .minute, "SecondHand": .second, "GmtHand": .gmt,
                                 "Bezel": .bezel, "DateWheel": .dateWheel]
+let removable: [String: Group] = ["Bracelet_Links_Polished_Mesh": .bracelet, "Bracelet_Links_Brushed_Mesh": .bracelet,
+                                  "Clasp_Polished_Mesh": .bracelet, "Clasp_Brushed_Mesh": .bracelet, "Case_SpringBars_Mesh": .bracelet,
+                                  "Case_Back_Mesh": .back, "Crown_Mesh": .crown, "Crystal_Gaskets_Mesh": .gaskets,
+                                  "HandPosts_Mesh": .posts]
+@MainActor var hasMovement = false
 
 struct Piece {
     var points: [SIMD3<Float>] = []
@@ -101,6 +113,7 @@ func collect(_ entity: Entity, in root: Entity, of whole: Entity, group: Group) 
     var group = turning[entity.name] ?? group
     if let model = entity.components[ModelComponent.self] {
         if underLens.contains(entity.name) { group = .dial }
+        if hasMovement, let other = removable[entity.name] { group = other }
         if entity.name == "Crystal_Glass_Mesh" { group = .glass }
         if entity.name == "Crystal_Cyclops_Mesh" { group = .lens }
         let smoother = smootherParts.removeValue(forKey: entity.name)
@@ -180,6 +193,37 @@ func packed(_ watch: Entity) throws -> Data {
     collect(watch, in: holder, of: whole, group: .body)
     guard smootherParts.isEmpty else { fail("The model has no part \(smootherParts.keys.joined(separator: ", "))") }
 
+    return written(pieces)
+}
+
+/// The movement: how it moves and the names of its parts, as JSON after its length, then the pieces.
+@MainActor
+func packedMovement(_ file: Data) throws -> Data {
+    let motionEnd = 4 + Int(file.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
+    let motion = try JSONSerialization.jsonObject(with: file[(file.startIndex + 4)..<(file.startIndex + motionEnd)])
+    // The places in the file are those of a watch on its back. Upright, its z axis is up and the dial faces us.
+    func upright(_ v: SIMD3<Float>) -> SIMD3<Float> { [v.x, v.z, -v.y] }
+    var names: [String] = []
+    var pieces: [Kind: Piece] = [:]
+    for (name, part) in smootherParts(in: Data(file.dropFirst(motionEnd))).sorted(by: { $0.key < $1.key }) {
+        let halves = name.split(separator: "|").map(String.init)
+        guard let finish = finishes.firstIndex(of: halves[1]) else { fail("\(halves[0]) has an unknown finish, \(halves[1])") }
+        if names.last != halves[0] { names.append(halves[0]) }
+        pieces[Kind(group: firstOfMovement + names.count - 1, finish: finish)] =
+            Piece(points: part.points.map(upright), normals: part.normals.map(upright), triangles: part.triangles)
+    }
+    let head = try JSONSerialization.data(withJSONObject: ["parts": names, "motion": withoutNotes(motion)], options: .sortedKeys)
+    return withUnsafeBytes(of: UInt32(head.count)) { Data($0) } + head + written(pieces)
+}
+
+/// What only people read stays out.
+func withoutNotes(_ value: Any) -> Any {
+    guard let table = value as? [String: Any] else { return value }
+    return table.filter { !["note", "about", "estimates", "drawn_only"].contains($0.key) }.mapValues(withoutNotes)
+}
+
+@MainActor
+func written(_ pieces: [Kind: Piece]) -> Data {
     var body = Data()
     func add<T>(_ value: T) { withUnsafeBytes(of: value) { body.append(contentsOf: $0) } }
     let kinds = pieces.keys.sorted { ($0.group, $0.finish) < ($1.group, $1.finish) }
@@ -197,7 +241,7 @@ func packed(_ watch: Entity) throws -> Data {
         let normals = piece.normals.map(folded)
         for axis in 0..<2 { body.append(planes(normals.map { Int32(($0[axis] * 32_767).rounded()) })) }
         body.append(planes(piece.triangles.map { Int32($0) }))
-        print(Group(rawValue: kind.group)!, finishes[kind.finish], piece.points.count, piece.triangles.count / 3)
+        if let group = Group(rawValue: kind.group) { print(group, finishes[kind.finish], piece.points.count, piece.triangles.count / 3) }
     }
     return body
 }
@@ -223,24 +267,34 @@ func pack() async throws {
     /// In MB, by the name of the file, for the website to know what there is.
     var sizes: [String] = []
     for (folder, name) in [("Model", "watch"), ("Sample Watch", "sample")] {
-        for kind in ["", "-detail"] { try? files.removeItem(at: root.appending(path: "Website/\(name)\(kind).bin")) }
+        for kind in ["", "-detail", "-movement", "-movement-detail"] { try? files.removeItem(at: root.appending(path: "Website/\(name)\(kind).bin")) }
         let folder = root.appending(path: folder)
         let inside = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         guard let model = inside.first(where: { $0.pathExtension == "rkassets" }) else { continue }
         let watch = try await compiled(model, in: work), modelMark = try mark(of: model)
+        func made(_ name: String) -> Data? {
+            (try? Data(contentsOf: folder.appending(path: "\(name).bin"))).flatMap { $0.prefix(32) == modelMark ? Data($0.dropFirst(32)) : nil }
+        }
+        func save(_ body: Data, as name: String) throws {
+            let packed = try (body as NSData).compressed(using: .zlib) as Data  // raw deflate
+            try AES.GCM.seal(packed, using: SymmetricKey(data: key)).combined!
+                .write(to: root.appending(path: "Website/\(name).bin"), options: .atomic)
+            sizes.append("\"\(name)\": \(max((Double(packed.count) / 100_000).rounded() / 10, 0.1))")
+            print("\(name): \(body.count) bytes, \(packed.count) packed")
+        }
+        hasMovement = made("movement") != nil
+        if !hasMovement, files.fileExists(atPath: folder.appending(path: "watch-movement.usdz").path) { fail("Run Tools/seal-model.swift first") }
         for (file, kind) in [("parts", ""), ("detail", "-detail")] {
-            let parts = (try? Data(contentsOf: folder.appending(path: "\(file).bin"))).flatMap { $0.prefix(32) == modelMark ? $0 : nil }
+            let parts = made(file)
             if kind == "-detail", parts == nil {
                 if files.fileExists(atPath: folder.appending(path: "watch-detail.usdz").path) { fail("Run Tools/seal-model.swift first") }
                 break
             }
-            smootherParts = parts.map { smootherParts(in: Data($0.dropFirst(32))) } ?? [:]
-            let body = try packed(watch)
-            let packed = try (body as NSData).compressed(using: .zlib) as Data  // raw deflate
-            try AES.GCM.seal(packed, using: SymmetricKey(data: key)).combined!
-                .write(to: root.appending(path: "Website/\(name)\(kind).bin"), options: .atomic)
-            sizes.append("\"\(name)\(kind)\": \(max((Double(packed.count) / 100_000).rounded() / 10, 0.1))")
-            print("\(name)\(kind): \(body.count) bytes, \(packed.count) packed")
+            smootherParts = parts.map { smootherParts(in: $0) } ?? [:]
+            try save(packed(watch), as: name + kind)
+        }
+        for (file, kind) in [("movement", "-movement"), ("movement-detail", "-movement-detail")] {
+            if let movement = made(file) { try save(packedMovement(movement), as: name + kind) }
         }
     }
     try "export default [\(key.map(String.init).joined(separator: ","))];\nexport const sizes = { \(sizes.joined(separator: ", ")) };\n"

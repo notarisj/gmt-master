@@ -7,10 +7,15 @@
 // Reads   Sample Watch, and Model if there is one. In each:
 //         *.rkassets             the model
 //         watch-detail.usdz      a finer version of it, if there is one; detail.bin is made from it
+//         watch-movement.usdz, watch-movement-detail.usdz, movement.json
+//                                the watch with its movement in it, and how that moves; movement.bin and
+//                                movement-detail.bin are made from them
 //         parts.bin, detail.bin  smoother parts from Tools/make-detailed-parts.swift, if there are any for it
 //         Model/key              the key, made the first time
 // Writes  GMT Master/SampleWatch.model, Watch.model    the encrypted models
 //         GMT Master/…Parts.model, …Detail.model       the encrypted parts
+//         GMT Master App/…Movement.model, …MovementDetail.model
+//                                                      the encrypted movements, only for the app
 //         GMT Master/ModelKey.swift                    the key, for the app to be built with
 //
 // None of what it writes belongs in a public repository.
@@ -63,26 +68,52 @@ func run(_ arguments: [String], orSay problem: String) throws {
 func date(of file: URL) -> Date? { (try? files.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date }
 
 /// In blocks of 64 KB, each with its number; WatchScene.swift reads them.
-func seal(_ plain: Data, as name: String) throws {
+func seal(_ plain: Data, as name: String, in folder: String = "GMT Master") throws {
     var sealed = Data()
     for (number, start) in stride(from: 0, to: plain.count, by: 65_536).enumerated() {
         let block = plain[start..<min(start + 65_536, plain.count)]
         sealed.append(try AES.GCM.seal(block, using: key, authenticating: Data("\(number)".utf8)).combined!)
     }
-    try sealed.write(to: root.appending(path: "GMT Master/\(name).model"), options: .atomic)
+    try sealed.write(to: root.appending(path: "\(folder)/\(name).model"), options: .atomic)
+}
+
+/// Compressed, after how many bytes there are.
+func sealParts(_ file: Data, as name: String, in folder: String = "GMT Master") throws {
+    let plain = Data(file.dropFirst(32))
+    let size = withUnsafeBytes(of: UInt32(plain.count)) { Data($0) }
+    try seal(size + ((plain as NSData).compressed(using: .lzma) as Data), as: name, in: folder)
+}
+
+/// Makes the parts from a finer version, or one with a movement, unless that has been done.
+func makeParts(_ parts: URL, from sources: [URL], for model: URL) throws {
+    let dates = sources.compactMap(date(of:))
+    guard dates.count == sources.count, let newest = dates.max() else { return }
+    let isFor = (try? Data(contentsOf: parts))?.prefix(32) == (try mark(of: model))
+    if isFor, (date(of: parts) ?? .distantPast) >= newest { return }
+    let tool = work.appending(path: "make-detailed-parts")
+    if !files.fileExists(atPath: tool.path) {
+        try run(["swiftc", "-O", root.appending(path: "Tools/make-detailed-parts.swift").path, "-o", tool.path],
+                orSay: "Tools/make-detailed-parts.swift couldn't be compiled")
+    }
+    try run([tool.path, sources[0].path, model.path] + sources.dropFirst().map(\.path), orSay: "\(sources[0].path) can't be used")
 }
 
 /// - Parameters:
 ///   - folder: where the model is.
 ///   - name: what its files in the app begin with, as in WatchModel.swift.
 ///   - kinds: which parts it can have.
-func prepare(_ folder: String, as name: String, kinds: [(file: String, suffix: String)]) throws {
+///   - movements: which versions of a movement, likewise.
+func prepare(_ folder: String, as name: String, kinds: [(file: String, suffix: String)],
+             movements: [(file: String, suffix: String)] = []) throws {
     let folder = root.appending(path: folder)
     let inside = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
     guard let model = inside.first(where: { $0.pathExtension == "rkassets" }) else {
         // An empty file means none, for Xcode wants one.
         for suffix in [""] + kinds.map(\.suffix) {
             try Data().write(to: root.appending(path: "GMT Master/\(name)\(suffix).model"), options: .atomic)
+        }
+        for (_, suffix) in movements {
+            try Data().write(to: root.appending(path: "GMT Master App/\(name)\(suffix).model"), options: .atomic)
         }
         print("\(name): none")
         return
@@ -96,31 +127,27 @@ func prepare(_ folder: String, as name: String, kinds: [(file: String, suffix: S
     print("\(name): \(plain.count) bytes")
 
     let own = try mark(of: model)
-    let finer = folder.appending(path: "watch-detail.usdz"), detail = folder.appending(path: "detail.bin")
-    if let made = date(of: finer) {
-        let isFor = (try? Data(contentsOf: detail))?.prefix(32) == own
-        if !isFor || (date(of: detail) ?? .distantPast) < made {
-            let tool = work.appending(path: "make-detailed-parts")
-            try run(["swiftc", "-O", root.appending(path: "Tools/make-detailed-parts.swift").path, "-o", tool.path],
-                    orSay: "Tools/make-detailed-parts.swift couldn't be compiled")
-            try run([tool.path, finer.path, model.path], orSay: "\(finer.path) can't be used")
-        }
+    try makeParts(folder.appending(path: "detail.bin"), from: [folder.appending(path: "watch-detail.usdz")], for: model)
+    for (file, _) in movements {
+        try makeParts(folder.appending(path: "\(file).bin"),
+                      from: [folder.appending(path: "watch-\(file).usdz"), folder.appending(path: "movement.json")], for: model)
     }
-    for (file, suffix) in kinds {
-        let parts = folder.appending(path: "\(file).bin")
-        guard let file = try? Data(contentsOf: parts), file.prefix(32) == own else {
-            try Data().write(to: root.appending(path: "GMT Master/\(name)\(suffix).model"), options: .atomic)
-            if files.fileExists(atPath: parts.path) { print("\(parts.lastPathComponent) was made for another model. Left out.") }
-            continue
+    for (kinds, app) in [(kinds, "GMT Master"), (movements, "GMT Master App")] {
+        for (file, suffix) in kinds {
+            let parts = folder.appending(path: "\(file).bin")
+            guard let file = try? Data(contentsOf: parts), file.prefix(32) == own else {
+                try Data().write(to: root.appending(path: "\(app)/\(name)\(suffix).model"), options: .atomic)
+                if files.fileExists(atPath: parts.path) { print("\(parts.lastPathComponent) was made for another model. Left out.") }
+                continue
+            }
+            try sealParts(file, as: name + suffix, in: app)
         }
-        let plain = Data(file.dropFirst(32))
-        let size = withUnsafeBytes(of: UInt32(plain.count)) { Data($0) }
-        try seal(size + ((plain as NSData).compressed(using: .lzma) as Data), as: name + suffix)
     }
 }
 
 try prepare("Model", as: "Watch", kinds: [("parts", "Parts"), ("detail", "Detail")])
-try prepare("Sample Watch", as: "SampleWatch", kinds: [("detail", "Detail")])
+try prepare("Sample Watch", as: "SampleWatch", kinds: [("detail", "Detail")],
+            movements: [("movement", "Movement"), ("movement-detail", "MovementDetail")])
 try files.removeItem(at: work)
 
 let bytes = key.withUnsafeBytes { Array($0) }.map { String(format: "0x%02x", $0) }

@@ -98,6 +98,23 @@ The second file is the same watch with more triangles: same names, same places, 
 
 What shows most up close is worth the triangles: rounded edges of 0.05 to 0.1 mm on the metal, the teeth of the bezel and crown, and the links. Flat surfaces need next to none. Broad polished ones need even triangles, or their reflections look dented.
 
+## A movement
+
+Optional, for the window and the website. It needs three more files:
+
+| File | What |
+|---|---|
+| `watch-movement.usdz` | The same watch with its movement in it, and a clear back |
+| `watch-movement-detail.usdz` | The finer version |
+| `movement.json` | Where the wheels turn, their numbers of teeth, and how the springs bend |
+
+- Every part is a group with its own name, such as `Barrel` or `EscapeWheel`, and its meshes in it. `GMT Master/Layers.swift` and `Website/js/layers.js` have all the names, and how far apart they go in the Exploded view. `GMT Master App/PartNames.swift` and `Website/js/parts.js` say what each is called and what it does.
+- Every part is at its rest position, with the watch at midnight. Every origin is at 0, 0, 0 here too: the axes are in `movement.json`, in millimetres.
+- The new back is `Case_Back_Mesh` and `Case_BackGlass_Mesh`. Nothing else of the watch may differ, as only the back and the movement are taken from this file.
+- Materials: those above, with `Brass`, `Ruby` and `Steel_Blued`.
+
+`Sample Watch/build_movement.py` makes all three, and `movement_pose.py` shows how `movement.json` is read. The app does it in `GMT Master/Works.swift`, and the website in `Website/js/works.js`.
+
 ## Size
 
 About 41 mm, 44 mm with its crown, on a closed bracelet about 58 mm deep. The camera shots are for a watch like that.
@@ -126,7 +143,7 @@ The simplest is to put it in place of the sample, in `Sample Watch`: the model a
 swift Tools/seal-model.swift
 ```
 
-That compiles and encrypts what the app is built with, and makes the parts for High detail. Without a finer version, there is no High detail switch.
+That compiles and encrypts what the app is built with, and makes the parts for High detail and the movement. Without a finer version, there is no High detail switch, and without a movement, nothing to choose at the top of the window.
 
 **To have it beside the others**, copy the folder `Sample Watch`, put the model in, and add it in these places:
 
@@ -134,7 +151,7 @@ That compiles and encrypts what the app is built with, and makes the parts for H
 |---|---|
 | `GMT Master/WatchModel.swift` | A case, with its name, what its files begin with, and its outline |
 | `Tools/seal-model.swift` | A `prepare` line, with the folder and what its files begin with |
-| `GMT Master.xcodeproj` | Its `.model` files belong only to the screen saver: untick the target GMT Master for them in Xcode |
+| `GMT Master.xcodeproj` | Its `.model` files belong only to the screen saver: untick the target GMT Master for them in Xcode. Those of a movement go in `GMT Master App`, and need nothing |
 | `Tools/pack-web-model.swift` | The folder and a short name |
 | `Website/js/main.js`, `watches`, and `outlines.js` | Its name and that short name, and its outline |
 

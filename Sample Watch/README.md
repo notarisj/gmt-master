@@ -11,6 +11,11 @@ The sample watch: an original GMT watch, made by a script, that anyone may use, 
 | `watch-detail.usdz` | The finer version, for High detail, 401,760 triangles |
 | `build_watch.py` | Makes both. Every measurement is at the top, in millimetres |
 | `check_watch.py` | Checks what it made, down to the gaps between the parts |
+| `watch-movement.usdz`, `watch-movement-detail.usdz` | The same watch with its movement inside |
+| `movement.json` | How the movement turns: axes, teeth and springs |
+| `build_movement.py`, with `escapement.py` and `keyless.py` | Makes those three |
+| `check_movement.py` | Checks that nothing collides as it runs |
+| `movement_pose.py` | Works out where every part is, for any moment. The app and the website do the same |
 
 [docs/MODEL.md](../docs/MODEL.md) says what every watch has to be like, and [docs/MODEL-PROMPT.md](../docs/MODEL-PROMPT.md) is a prompt to have an AI design one.
 
@@ -29,6 +34,8 @@ Turn what it wrote into `.usdz` files, on a Mac:
 for name in watch watch-detail; do usdcat $name.usda -o $name.usdc && usdzip $name.usdz $name.usdc && rm $name.usdc; done
 mv watch.usdz Watch.rkassets/
 ```
+
+For the movement, do the same with `build_movement.py`, and the names `watch-movement` and `watch-movement-detail`. They stay in this folder.
 
 Then get it ready for the app, from the folder above, and build:
 

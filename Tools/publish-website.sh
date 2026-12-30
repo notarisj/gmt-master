@@ -22,10 +22,10 @@ touch "$WORK/.nojekyll"
 cd "$WORK"
 # The service worker keeps these, under a name that changes whenever one of them does.
 FIRST=$(print -l watch.bin(N) sample.bin(N) | head -1)
-FILES=(index.html download.html style.css manifest.webmanifest $FIRST watch-key.js js/*.js fonts/* sounds/* images/icon*.png images/download-*.jpg)
+FILES=(index.html download.html style.css manifest.webmanifest $FIRST watch-key.js js/*.js fonts/* sounds/click-*.wav images/icon*.png images/download-*.jpg)
 sed -i '' "s|href=\"watch.bin\"|href=\"$FIRST\"|" index.html
-# It keeps the other models only for those who choose them.
-VERSION=$(cat $FILES *.bin(N) service-worker.js | shasum -a 256 | cut -c1-12)
+# It keeps the other models and the sounds of the movement only for those who choose them.
+VERSION=$(cat $FILES *.bin(N) sounds/* service-worker.js | shasum -a 256 | cut -c1-12)
 sed -i '' -e "s/VERSION/$VERSION/" -e "s|FILES|\"${(j:", ":)FILES}\"|" service-worker.js
 [[ $# -gt 0 ]] && exit
 

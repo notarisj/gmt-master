@@ -38,6 +38,22 @@ struct WatchParts: Sendable {
         }
     }
 
+    /// What the parts of a movement are made of: their names have the finish after a bar, as in "Barrel|Brass".
+    @MainActor
+    var byName: [(name: String, pieces: [(finish: String, shape: MeshDescriptor)])] {
+        let named = parts.map { part in (names: part.name.split(separator: "|").map(String.init), part: part) }
+        return Dictionary(grouping: named) { $0.names.first ?? "" }.sorted { $0.key < $1.key }.map { name, pieces in
+            (name, pieces.enumerated().map { index, piece in
+                var shape = MeshDescriptor(name: piece.part.name)
+                shape.positions = .init(piece.part.points)
+                shape.normals = .init(piece.part.normals)
+                shape.primitives = .triangles(piece.part.triangles)
+                shape.materials = .allFaces(UInt32(index))
+                return (piece.names.last ?? "", shape)
+            })
+        }
+    }
+
     /// Puts them in place of the model's own.
     @MainActor
     func apply(to watch: Entity) throws {

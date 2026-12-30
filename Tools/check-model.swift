@@ -14,7 +14,9 @@ let turning = ["HourHand", "MinuteHand", "SecondHand", "GmtHand", "Bezel", "Date
 let meshes = ["Dial_Base_Mesh", "Dial_HourTicks_Mesh", "Dial_Print_Mesh", "Marker_Frames_Mesh", "Marker_Lumes_Mesh", "Rehaut_Mesh",
               "Crystal_Glass_Mesh", "Crystal_Cyclops_Mesh"]
 let finishes: Set = ["Steel_Polished", "Steel_Brushed", "Platinum", "Ceramic_Black", "Dial_Black", "Lacquer_Green", "Print_White",
-                     "Lume", "DateWheel_White", "DateWheel_Ink", "Rehaut_Steel", "Sapphire"]
+                     "Lume", "DateWheel_White", "DateWheel_Ink", "Rehaut_Steel", "Sapphire",
+                     // Of a movement.
+                     "Brass", "Ruby", "Steel_Blued"]
 
 // MARK: - The report
 

@@ -9,8 +9,8 @@ struct DialReading: Equatable {
     var gmt: Double
     /// Where the bezel rests so that the green hand reads the second place's time on it, within half a turn of 12.
     var bezel: Double
-    /// Day of the month, 1...31, shown by the date wheel.
-    var day: Int
+    /// Of the date wheel, which shows the first of the month at 0 and has 31 days.
+    var date: Double
 }
 
 /// Turns a moment in time into hand positions, the way the real movement does.
@@ -33,7 +33,7 @@ enum Movement {
             second: time.secondsOfDay.truncatingRemainder(dividingBy: 60) / 60 * turn,
             gmt: shown / 86_400 * turn,
             bezel: bezel(at: date, home: home, second: second),
-            day: time.day
+            date: Double(time.day - 1) / 31 * turn
         )
     }
 

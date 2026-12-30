@@ -1,12 +1,14 @@
 import { cameraFor, ending, frameAt, framingsFor, layoutFor, settledAt, shotDurations, standardShotDuration } from "./choreography.js";
-import { BezelClicks, BezelTurn, homeZone, isKnown, readingAt, settingOffset } from "./movement.js";
-import { BezelGrip, Orbit } from "./orbit.js";
+import { BezelClicks, BezelTurn, homeZone, isKnown, offsetOf, readingAt, settingOffset } from "./movement.js";
+import { BezelGrip, CrownGrip, Orbit } from "./orbit.js";
+import { partNames } from "./parts.js";
 import { Passage, between } from "./passage.js";
 import places from "./places.js";
 import { Renderer } from "./renderer.js";
 import * as sound from "./sound.js";
 import * as exact from "./time.js";
 import { clamp, mix, smooth } from "./vector.js";
+import { Works, crownIn, crownTime } from "./works.js";
 import outlines from "./outlines.js";
 import { sizes } from "../watch-key.js";
 
@@ -65,6 +67,20 @@ const darkness = 0.02;
 let light = 0;
 /// Nothing as the watch first appears. After that, there's always enough to see what one is turning.
 let leastLight = 0;
+/// What is on show in the Watch mode: the watch from outside, its movement from behind, or all of it apart.
+let view = "outside";
+/// The movement, from when someone first asks for it, and the file it came from.
+let works = null;
+let worksFile = "";
+/// How far the watch is apart and how much of its bracelet is there, 0 to 1.
+let spreading = 0;
+let bracelet = 1;
+/// How much space there is between the layers, 1 being the usual: as it was chosen, and on the way there.
+let spacing = 1;
+let shownSpacing = 1;
+/// How far each part is from where it belongs.
+const apartNow = () => smooth(spreading) * shownSpacing;
+const crown = new CrownGrip();
 let lastTouch = 0;
 const touch = () => { lastTouch = performance.now(); };
 
@@ -85,7 +101,7 @@ function step(timestamp) {
   requestAnimationFrame(step);
   if (!isReady) return;
   // Half as many are enough for the hands alone.
-  const isBusy = settings.mode === "saver" || passage.isMoving || orbit.isMoving || bezel.isMoving || light !== (settings.isLit ? 1 : 0) || timestamp - lastTouch < 1000;
+  const isBusy = settings.mode === "saver" || isOpen() || passage.isMoving || orbit.isMoving || bezel.isMoving || light !== (settings.isLit ? 1 : 0) || timestamp - lastTouch < 1000;
   if (lastFrame !== null && timestamp - lastFrame < 1000 / (isBusy ? 60 : 30) - 4) return;
   const delta = lastFrame === null ? 0 : Math.min((timestamp - lastFrame) / 1000, 0.1);
   lastFrame = timestamp;
@@ -105,12 +121,18 @@ export function advance(delta) {
   const isSaver = settings.mode === "saver";
   const saver = isSaver || passage.isMoving ? saverView(time, delta) : null;
   const watch = !isSaver || passage.isMoving ? watchView(delta, aspect) : null;
-  const view = saver && watch ? between(saver, watch, place) : saver ?? watch;
+  const shot = saver && watch ? between(saver, watch, place) : saver ?? watch;
 
-  const angles = readingAt(time, view.setting, home, secondZone());
-  angles.bezel = bezelTurn.angle(angles.bezel, delta) + view.bezel;
-  if (bezelClicks.hasClicked(angles.bezel) && settings.playsSound && (watch || saver.isLit)) sound.play();
-  renderer.draw({ camera: cameraFor(view.pose, view.framing, aspect), angles, light: view.light, lightAngle: view.lightAngle, lume: view.lume });
+  const angles = readingAt(time, shot.setting, home, secondZone());
+  // The wheels turn the hands while they can be seen.
+  if (isOpen()) Object.assign(angles, runWorks(delta, time));
+  angles.bezel = bezelTurn.angle(angles.bezel, delta) + shot.bezel;
+  if (bezelClicks.hasClicked(angles.bezel) && settings.playsSound && (watch || saver.isLit)) sound.play("bezel");
+  renderer.draw({
+    camera: cameraFor(shot.pose, shot.framing, aspect), angles, light: shot.light, lightAngle: shot.lightAngle, lume: shot.lume,
+    inside: isOpen() ? { works, apart: apartNow(), bracelet: smooth(bracelet), chosen: pointed.part } : null,
+  });
+  point();
 
   // The time and date come once the watch has made room for them.
   clock.isVisible = isSaver && saver.showsClock && place < 0.25;
@@ -139,13 +161,36 @@ function saverView(time, delta) {
 
 /// As the app's WatchModelView.
 function watchView(delta, aspect) {
+  shownSpacing = reducedMotion.matches || Math.abs(spacing - shownSpacing) < 0.001 ? spacing : mix(shownSpacing, spacing, 1 - Math.exp(-14 * delta));
+  orbit.fit(aspect, shownSpacing, !reducedMotion.matches);
   orbit.advance(delta);
   bezel.advance(delta);
   const brightness = mix(leastLight, 1, smooth(light));
   return {
     pose: orbit.pose, framing: orbit.framing(aspect),
-    light: brightness, lightAngle: 0, lume: (1 - brightness) ** 2, setting: 0, bezel: bezel.angle,
+    light: brightness, lightAngle: orbit.light, lume: (1 - brightness) ** 2, setting: 0, bezel: bezel.angle,
   };
+}
+
+/// Whether the movement is there to be seen, also while the watch is being put together again.
+const isOpen = () => works !== null && (view !== "outside" || spreading > 0 || bracelet < 1);
+
+/// Runs the movement on, and lets it be heard.
+/// - Returns: where it has turned the hands to.
+function runWorks(delta, time) {
+  const toward = (value, goal, duration) => (reducedMotion.matches ? goal : clamp(value + (Math.sign(goal - value) * delta) / duration, Math.min(value, goal), Math.max(value, goal)));
+  spreading = toward(spreading, view === "exploded" ? 1 : 0, viewDuration);
+  bracelet = toward(bracelet, view === "outside" ? 1 : 0, viewDuration / 2);
+  const heard = works.advance(delta, time, offsetOf(home, time), orbit.directions);
+  if (settings.playsSound) {
+    if (heard.hasPulled) sound.play("crown");
+    if (heard.hasDateJumped) sound.play("date");
+    if (heard.winds > 0) sound.play("winding");
+    if (heard.pawls > 0) sound.play("rotor");
+    const beat = works.nextBeat;
+    if (beat !== null && delta > 0) sound.play("beat", beat);
+  }
+  return works.reading;
 }
 
 /// Takes the lights up or down.
@@ -265,6 +310,8 @@ function setMode(mode, isFirst = false) {
   if (isFirst || reducedMotion.matches || !isReady) open(mode);
   else move(mode);
   dropWatch();
+  if (mode === "saver" && view !== "outside") showView("outside");
+  showViews();
   if (!isFirst) {
     history.replaceState(null, "", mode === "watch" ? "#watch" : location.pathname + location.search);
     save();
@@ -275,7 +322,7 @@ function setMode(mode, isFirst = false) {
 /// Begins in the dark, from the start.
 function open(mode) {
   passage.settle(mode === "watch" ? 1 : 0);
-  if (mode === "watch") orbit.reset(false);
+  if (mode === "watch") orbit.show("outside", 0);
   elapsed = 0;
   handsAway = null;
   // The screen saver's shots bring their own lights up.
@@ -298,6 +345,96 @@ function move(mode) {
   lastMoment = (Math.floor(elapsed / settings.shotDuration) + 1) * settings.shotDuration - 0.01;
   passage.go(mode === "watch" ? 1 : 0);
 }
+
+// MARK: - Inside the watch
+
+/// How long the watch takes to come apart, in seconds.
+const viewDuration = 1.6;
+const viewNote = find("#view-note");
+/// The file with the movement of the watch on show, or that has been chosen. Not every watch has one.
+const movementFile = () => {
+  const plain = `${settings.watch}-movement`;
+  return settings.isDetailed && sizes[`${plain}-detail`] ? `${plain}-detail` : plain;
+};
+const hasMovement = () => Boolean(sizes[`${settings.watch}-movement`]) && shownWatch === settings.watch;
+
+function showViews() {
+  const hasViews = settings.mode === "watch" && hasMovement();
+  find(".views").hidden = !hasViews;
+  body.classList.toggle("has-views", hasViews);
+  find(`input[value="${view}"]`).checked = true;
+  find(".spacing").hidden = !hasViews || view !== "exploded";
+}
+
+function setSpacing(amount) {
+  spacing = clamp(amount, 0, 2);
+  find("#spacing").value = spacing;
+  touch();
+}
+find("#spacing").addEventListener("input", (event) => setSpacing(Number(event.target.value)));
+
+let noteTimer = 0;
+function note(text, seconds = 0) {
+  clearTimeout(noteTimer);
+  viewNote.textContent = text;
+  if (seconds > 0) noteTimer = setTimeout(() => { viewNote.textContent = ""; }, seconds * 1000);
+}
+
+/// Shows the watch another way. The movement is only downloaded now, the first time.
+async function chooseView(name) {
+  if (name !== "outside" && !await openMovement(() => settings.mode === "watch" && find(`input[value="${name}"]`).checked)) return;
+  showView(name);
+}
+
+/// - Returns: whether it's there, and still wanted.
+async function openMovement(isWanted) {
+  const file = movementFile();
+  if (works && worksFile === file) return true;
+  note("Loading…");
+  try {
+    const motion = await renderer.open(`${file}.bin`, () => isWanted() && hasMovement() && movementFile() === file);
+    if (!motion) return false;
+    works ??= new Works(motion);
+    sound.prepare("beat", "winding", "rotor", "crown", "date");
+    worksFile = file;
+    note("");
+    return true;
+  } catch (error) {
+    console.error(error);
+    if (isWanted()) {
+      note("It couldn’t be loaded. Try again later.", 6);
+      showViews();
+    }
+    return false;
+  }
+}
+
+function showView(name) {
+  if (name === view) return showViews();
+  if (!isOpen()) works?.resume();
+  const wasOutside = view === "outside";
+  view = name;
+  dropWatch();
+  touch();
+  const takesTime = !reducedMotion.matches;
+  orbit.show(name, takesTime ? viewDuration : 0);
+  if (name === "outside") works?.setRight(takesTime);
+  if (name === "outside") note("");
+  else if (wasOutside) note(matchMedia("(hover: hover)").matches ? "Point at a part to see what it is. Drag the crown to wind the watch." : "Tap a part to see what it is. Drag the crown to wind the watch.", 7);
+  showViews();
+}
+
+/// Without a movement: the watch that is on show has changed.
+function closeMovement() {
+  works = null;
+  worksFile = "";
+  spreading = 0;
+  bracelet = 1;
+  renderer.close();
+  if (view !== "outside") showView("outside");
+}
+
+for (const input of document.querySelectorAll('input[name="view"]')) input.addEventListener("change", () => chooseView(input.value));
 
 function setLights(isLit) {
   changed("isLit", isLit);
@@ -473,6 +610,9 @@ find("#watch-row").hidden = watches.length < 2;
 find("#which-watch").replaceChildren(...watches.map(([name, file]) => new Option(name, file)));
 const [watchNote, detailNote] = [find("#watch-note"), find("#detail-note")];
 
+const opening = watches.find(([, file]) => sizes[`${file}-movement`]);
+const watchHelp = opening ? `${opening[0]} also shows its movement` : "";
+
 /// The file of the model that is wanted. Not every watch has a finer one.
 const wantedFile = () => (settings.isDetailed && sizes[`${settings.watch}-detail`] ? `${settings.watch}-detail` : settings.watch);
 
@@ -481,7 +621,7 @@ function showModel() {
   find("#which-watch").value = settings.watch;
   find("#is-detailed").checked = settings.isDetailed;
   find("#detail-row").hidden = !detailSize;
-  watchNote.textContent = "";
+  watchNote.textContent = watchHelp;
   detailNote.textContent = `Finer edges up close. Downloads ${detailSize} MB`;
 }
 
@@ -498,8 +638,11 @@ async function useModel(name, value, note) {
   try {
     await renderer.change(`${file}.bin`, isWanted);
     if (!isWanted()) return;
+    if (watch !== shownWatch) closeMovement();
     shownWatch = watch;
     showModel();
+    showViews();
+    if (view !== "outside") openMovement(() => view !== "outside");
   } catch (error) {
     console.error(error);
     if (!isWanted()) return;
@@ -565,18 +708,67 @@ let pinch = null;
 /// From -1 to 1 across and up the view.
 const placeOf = (event) => [(event.clientX / innerWidth) * 2 - 1, 1 - (event.clientY / innerHeight) * 2];
 const aspect = () => innerWidth / innerHeight;
-const onBezel = (event) => orbit.placeOnBezel(placeOf(event), aspect());
+const onBezel = (event) => {
+  const place = apartNow() === 0 && orbit.placeOnBezel(placeOf(event), aspect());
+  return place && BezelGrip.isOnRing(place) ? place : null;
+};
+/// Only the movement makes the crown do anything.
+const crownView = () => [orbit, innerWidth, innerHeight, apartNow(), works.pose?.crown.out ?? 0];
+const isOnCrown = (event) => view !== "outside" && works !== null && CrownGrip.isOn([event.clientX, event.clientY], event.pointerType === "mouse" ? 10 : 24, ...crownView());
 /// Whether the watch is in the visitor's hands. Not until it has arrived.
 const isInHand = () => settings.mode === "watch" && !passage.isMoving;
 
 /// Whatever was held is let go of, without a push.
 function dropWatch() {
+  pointed.at = null;
   pointers.clear();
   bezel.letGo();
+  crown.letGo();
   drag = null;
   pinch = null;
   canvas.classList.remove("is-held", "is-on-bezel");
 }
+
+// MARK: - What the parts are
+
+/// Where the pointer is, or a finger tapped, and what is there.
+const pointed = { at: null, reach: 0, part: null, checked: 0, shown: "" };
+const partView = find("#part");
+const crownHelp = ["Drag to wind the watch, or pull out to set the date and the time.", "Drag to set the date, or pull further out to set the time.", "Drag to set the time, and push in to start the watch."];
+
+function pointAt(event, reach) {
+  Object.assign(pointed, { at: [event.clientX, event.clientY], reach, checked: 0 });
+}
+
+/// The watch moves under a pointer that doesn't, so this looks again now and then.
+function point() {
+  const isAsking = pointed.at && !drag && !pinch && view !== "outside" && works !== null && isInHand();
+  if (!isAsking) pointed.part = null;
+  else if (performance.now() - pointed.checked > 100) {
+    pointed.checked = performance.now();
+    const [x, y] = pointed.at;
+    pointed.part = renderer.partAt([(x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2], aspect(), (pointed.reach * 2) / innerHeight);
+  }
+  const [name, about] = partNames[pointed.part] ?? [];
+  partView.hidden = !name;
+  if (!name) {
+    pointed.shown = "";
+    return;
+  }
+  const text = pointed.part === "Crown" ? crownHelp[works.crown] : about;
+  const wish = [name, text, ...pointed.at, innerWidth, innerHeight].join();
+  if (pointed.shown === wish) return;
+  pointed.shown = wish;
+  partView.firstElementChild.textContent = name;
+  partView.lastElementChild.textContent = text;
+  const [width, height] = [partView.offsetWidth, partView.offsetHeight];
+  // Above it, unless there's no room.
+  const above = pointed.at[1] - height - 14;
+  const left = clamp(pointed.at[0] - width / 2, 10, Math.max(10, innerWidth - width - 10));
+  partView.style.transform = `translate(${Math.round(left)}px, ${Math.round(above > 60 ? above : pointed.at[1] + 24)}px)`;
+}
+
+canvas.addEventListener("pointerleave", () => { pointed.at = null; });
 
 function fingers() {
   const [a, b] = [...pointers.values()];
@@ -591,21 +783,23 @@ canvas.addEventListener("pointerdown", (event) => {
   orbit.hold();
   if (pointers.size === 2) {
     bezel.letGo();
+    crown.letGo();
     drag = null;
     pinch = fingers();
     return;
   }
-  drag = { x: event.clientX, y: event.clientY, time: event.timeStamp, speed: [0, 0] };
+  drag = { x: event.clientX, y: event.clientY, time: event.timeStamp, speed: [0, 0], start: [event.clientX, event.clientY], began: event.timeStamp };
   const place = onBezel(event);
-  if (place && BezelGrip.isOnRing(place)) bezel.take(place);
+  if (isOnCrown(event)) crown.take([event.clientX, event.clientY]);
+  else if (place) bezel.take(place);
   canvas.classList.add("is-held");
 });
 
 canvas.addEventListener("pointermove", (event) => {
   if (!isInHand()) return;
+  if (event.pointerType === "mouse") pointAt(event, 5);
   if (!pointers.has(event.pointerId)) {
-    const place = event.pointerType === "mouse" && onBezel(event);
-    canvas.classList.toggle("is-on-bezel", Boolean(place) && BezelGrip.isOnRing(place));
+    canvas.classList.toggle("is-on-bezel", event.pointerType === "mouse" && Boolean(isOnCrown(event) || onBezel(event)));
     return;
   }
   pointers.set(event.pointerId, event);
@@ -617,22 +811,34 @@ canvas.addEventListener("pointermove", (event) => {
     return;
   }
   if (!drag) return;
+  if (crown.isHeld) {
+    const { turn, pull } = crown.drag([event.clientX, event.clientY], ...crownView());
+    if (turn !== 0) works.turnCrown(turn);
+    if (pull !== 0) pullCrown(clamp(works.crown + pull, crownIn, crownTime));
+    return;
+  }
   if (bezel.isHeld) {
-    const place = onBezel(event);
+    const place = orbit.placeOnBezel(placeOf(event), aspect());
     if (place) bezel.drag(place);
     return;
   }
   const turn = [(event.clientX - drag.x) * 0.4, (drag.y - event.clientY) * 0.4];
   orbit.turn(...turn);
   const time = Math.max((event.timeStamp - drag.time) / 1000, 1 / 240);
-  drag = { x: event.clientX, y: event.clientY, time: event.timeStamp, speed: drag.speed.map((speed, i) => mix(speed, turn[i] / time, 0.4)) };
+  drag = { ...drag, x: event.clientX, y: event.clientY, time: event.timeStamp, speed: drag.speed.map((speed, i) => mix(speed, turn[i] / time, 0.4)) };
 });
 
 function letGo(event) {
   if (!pointers.delete(event.pointerId)) return;
+  if (event.pointerType !== "mouse") {
+    const isTap = drag && event.type === "pointerup" && event.timeStamp - drag.began < 400 && Math.hypot(event.clientX - drag.start[0], event.clientY - drag.start[1]) < 10;
+    if (isTap) pointAt(event, 16);
+    else pointed.at = null;
+  }
   // Still moving when let go.
-  if (drag && !bezel.isHeld && !reducedMotion.matches && event.type === "pointerup" && event.timeStamp - drag.time < 50) orbit.release(drag.speed);
+  if (drag && !bezel.isHeld && !crown.isHeld && !reducedMotion.matches && event.type === "pointerup" && event.timeStamp - drag.time < 50) orbit.release(drag.speed);
   bezel.letGo();
+  crown.letGo();
   drag = null;
   pinch = null;
   canvas.classList.remove("is-held");
@@ -655,7 +861,20 @@ function resetView() {
   touch();
   orbit.reset(!reducedMotion.matches);
   bezel.reset();
+  setSpacing(1);
+  if (isOpen()) works.setRight(!reducedMotion.matches);
 }
+
+const crownNotes = ["The crown is in. Turn it to wind the watch.", "Turn the crown to set the date on.", "The watch is stopped. Turn the crown to set the hands."];
+
+function pullCrown(position) {
+  if (position === works.crown) return;
+  works.pullCrown(position);
+  note(crownNotes[position], 6);
+}
+
+/// Only while the movement is on show.
+const withWorks = (action) => () => { if (view !== "outside" && works) action(); };
 
 const keys = {
   ArrowLeft: () => orbit.turn(-7.5, 0),
@@ -668,6 +887,11 @@ const keys = {
   0: resetView,
   "[": () => bezel.turn(-1),
   "]": () => bezel.turn(1),
+  "<": withWorks(() => setSpacing(spacing - 0.2)),
+  ">": withWorks(() => setSpacing(spacing + 0.2)),
+  c: withWorks(() => pullCrown((works.crown + 1) % 3)),
+  ",": withWorks(() => works.turnCrown(-36)),
+  ".": withWorks(() => works.turnCrown(36)),
 };
 
 addEventListener("keydown", (event) => {
@@ -714,6 +938,12 @@ async function load() {
     isReady = true;
     find("#message").hidden = true;
     wakeControls();
+    showViews();
+    // The system had taken it away.
+    if (works) {
+      worksFile = "";
+      openMovement(() => works !== null);
+    }
     // Something else was chosen meanwhile.
     if (wantedFile() !== wanted) useModel("watch", settings.watch, watchNote);
   } catch (error) {

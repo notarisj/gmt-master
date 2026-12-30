@@ -2,17 +2,20 @@
 // Makes the finer parts for the High detail setting. They have the same places as in the model, so they only have to be
 // put in instead.
 //
-// Usage: swiftc -O Tools/make-detailed-parts.swift -o <somewhere> && <somewhere> <file> [model .rkassets]
-// Tools/seal-model.swift runs it by itself for a finer version called watch-detail.usdz.
+// Usage: swiftc -O Tools/make-detailed-parts.swift -o <somewhere> && <somewhere> <file> [model .rkassets [movement.json]]
+// Tools/seal-model.swift runs it by itself for a finer version called watch-detail.usdz, and for the movement.
 //
 // With a .usdz, the same watch with more triangles: takes the meshes that have the same names as the model's, as they
 // are. docs/MODEL.md says what it has to be like.
+// With a movement.json too, the .usdz is the same watch with its movement inside: takes what the model doesn't have, and the
+// back it can be seen through. docs/MODEL.md says what that has to be like.
 // With the high-poly .FBX the present model was bought with: takes the metal parts and the markers, where their edges are
 // rounded and smooth, and makes them lighter. The model itself, with everything that was changed in it since, stays as it
 // is.
 //
 // Reads   that file, and the model: Model/Rolex.rkassets unless another is named
 // Writes  detail.bin beside the model, for the High detail setting
+//         movement.bin, or movement-detail.bin, instead, for the movement
 //         parts.bin, only from the .FBX: smoother parts for every day, with about as many triangles as the model's
 //         for Tools/seal-model.swift and Tools/pack-web-model.swift. Keep them out of any public repository.
 //
@@ -451,18 +454,23 @@ func meshes(in file: URL) -> [String: MDLMesh] {
 }
 var assets: [MDLAsset] = []
 
-guard (2...3).contains(CommandLine.arguments.count) else { fail("Say where the finer model is") }
+guard (2...4).contains(CommandLine.arguments.count) else { fail("Say where the finer model is") }
 let finer = URL(fileURLWithPath: CommandLine.arguments[1])
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let model = CommandLine.arguments.count == 3 ? URL(fileURLWithPath: CommandLine.arguments[2]) : root.appending(path: "Model/Rolex.rkassets")
+let model = CommandLine.arguments.count >= 3 ? URL(fileURLWithPath: CommandLine.arguments[2]) : root.appending(path: "Model/Rolex.rkassets")
 let models = try FileManager.default.contentsOfDirectory(at: model, includingPropertiesForKeys: nil)
 guard let modelFile = models.first(where: { ["usdz", "usdc", "usd"].contains($0.pathExtension) }) else { fail("There is no model") }
 let own = meshes(in: modelFile), modelMark = try mark(of: model)
 
 /// Every part by name, for WatchParts.swift to read.
-func write(_ parts: [(name: String, mesh: Mesh)], as name: String) throws {
+/// - Parameter motion: how they move, which goes first.
+func write(_ parts: [(name: String, mesh: Mesh)], as name: String, motion: Data? = nil) throws {
     var file = modelMark
     func add<T>(_ value: T) { withUnsafeBytes(of: value) { file.append(contentsOf: $0) } }
+    if let motion {
+        add(UInt32(motion.count))
+        file.append(motion)
+    }
     add(UInt32(parts.count))
     for (part, whole) in parts {
         let name = Data(part.utf8)
@@ -480,6 +488,28 @@ func write(_ parts: [(name: String, mesh: Mesh)], as name: String) throws {
     }
     print(name, parts.reduce(0) { $0 + $1.mesh.triangles.count }, "triangles")
     try file.write(to: model.deletingLastPathComponent().appending(path: "\(name).bin"), options: .atomic)
+}
+
+if CommandLine.arguments.count == 4 {
+    let motion = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3]))
+    guard let turns = try JSONSerialization.jsonObject(with: motion) as? [String: Any], let axes = turns["axes"] as? [String: Any],
+          let springs = turns["springs"] as? [String: Any] else { fail("\(CommandLine.arguments[3]) doesn't say how the movement turns") }
+    var parts: [(name: String, mesh: Mesh)] = []
+    for (name, mesh) in meshes(in: finer).sorted(by: { $0.key < $1.key }) where own[name] == nil || name == "Case_Back_Mesh" {
+        guard let new = Mesh(mesh), let material = (mesh.submeshes?.firstObject as? MDLSubmesh)?.material?.name else {
+            fail("\(name) must have one material")
+        }
+        // The part it belongs to, and its finish: Barrel_Steel_Brushed_Mesh is of the Barrel.
+        let part = name.replacing("_\(material)_Mesh", with: "").replacing("DateWheel_Teeth_Mesh", with: "DateWheel")
+        parts.append(("\(part)|\(material)", new))
+    }
+    let names = Set(parts.map { String($0.name.prefix { $0 != "|" }) })
+    let hands: Set = ["HourHand", "MinuteHand", "SecondHand", "GmtHand"]
+    for name in axes.keys.sorted() where !names.contains(name) && !hands.contains(name) { fail("The movement has no part \(name)") }
+    for name in springs.keys.sorted() where springs[name] is [String: Any] && !names.contains(name) { fail("The movement has no spring \(name)") }
+    try write(parts, as: finer.lastPathComponent.contains("detail") ? "movement-detail" : "movement", motion: motion)
+    print(names.sorted().joined(separator: " "))
+    exit(0)
 }
 
 if finer.pathExtension.lowercased() != "fbx" {

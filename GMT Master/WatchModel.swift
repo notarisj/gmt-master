@@ -35,6 +35,15 @@ struct WatchVersion: Hashable, Sendable {
     var watch = WatchModel.gmtMaster
     /// Whether the metal and the markers have several times the triangles.
     var isDetailed = false
+    /// Whether its movement comes with it, for someone to look at. Only the app has any.
+    var hasMovement = false
+
+    var movementName: String { watch.fileName + "Movement" + (isDetailed ? "Detail" : "") }
+
+    /// Whether there is a movement for this watch.
+    static func hasMovement(_ watch: WatchModel, in bundle: Bundle) -> Bool {
+        bundle.hasModel(WatchVersion(watch: watch).movementName)
+    }
 
     var partsName: String { watch.fileName + (isDetailed ? "Detail" : "Parts") }
 
@@ -51,7 +60,11 @@ struct WatchVersion: Hashable, Sendable {
     func available(in bundle: Bundle) -> WatchVersion {
         let all = WatchModel.available(in: bundle)
         let watch = all.contains(watch) ? watch : all.first ?? watch
-        return WatchVersion(watch: watch, isDetailed: isDetailed && WatchVersion(watch: watch, isDetailed: true).hasParts(in: bundle))
+        let isDetailed = isDetailed && WatchVersion(watch: watch, isDetailed: true).hasParts(in: bundle)
+        return WatchVersion(
+            watch: watch, isDetailed: isDetailed,
+            hasMovement: hasMovement && bundle.hasModel(WatchVersion(watch: watch, isDetailed: isDetailed).movementName)
+        )
     }
 }
 

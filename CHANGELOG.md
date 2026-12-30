@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.5 (30 December 2026)
+
+- GMT Automatic has a whole movement inside. In the window and on the website, choose Movement to look at it through the back, or Exploded to see every layer of the watch side by side. The screen saver and the wallpaper are as they were.
+- It all works, and by the exact time: the balance swings and lets the wheels past eight times a second, the springs wind and bend, and the date jumps at midnight.
+- The rotor swings as you turn the watch, and winds it. Drag the crown to wind it by hand, pull it out a little to set the date, and all the way to stop the watch and set the hands. Reset View puts it right again.
+- Point at a part, or tap it on a phone, to see what it is and what it does. A slider brings the layers of Exploded closer together or further apart.
+- The movement ticks, and its winding, crown and date can be heard. Play bezel sound in the window's Settings and on the website is now called Play sounds, and is for both.
+- The website gets the movement only when someone asks to see it.
+
 ## 3.4 (28 December 2026)
 
 - There's a second watch to choose: GMT Automatic, an original design. Choose it under Watch, in Settings for the window and the wallpaper, in Options for the screen saver, and in the website's Settings.

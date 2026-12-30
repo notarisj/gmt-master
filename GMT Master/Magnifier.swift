@@ -22,7 +22,8 @@ final class Magnifier {
         var light: Float
         var lightAngle: Double
         var lume: Double
-        var day: Int
+        /// The angle of the date wheel.
+        var date: Double
     }
 
     private struct Canvas {
@@ -44,6 +45,21 @@ final class Magnifier {
     /// Lets the watch's own drawing wait for the picture, as each renderer has its own queue.
     private let isDrawn: any MTLEvent
     private var drawings: UInt64 = 0
+    /// How far the glass has been taken off the dial, in metres. The lens then has nothing left to enlarge.
+    var lift = 0.0 {
+        didSet {
+            guard lift != oldValue else { return }
+            opacity = max(0, 1 - lift / 0.004)
+            picture.position.z = Self.height + Float(lift)
+            picture.isEnabled = opacity > 0
+            if opacity < 1 {
+                picture.components.set(OpacityComponent(opacity: Float(opacity)))
+            } else {
+                picture.components.remove(OpacityComponent.self)
+            }
+        }
+    }
+    private var opacity = 1.0
 
     // The lens in the watch's scene.
     private let mesh: LowLevelMesh
@@ -74,6 +90,8 @@ final class Magnifier {
     }
 
     private static let resolution = 512
+    /// Just under the lens's own surface, which adds the reflections.
+    private static let height: Float = -0.000004
     /// In the middle. A real one's 2.5 is too much for a picture in which the lens is a detail.
     private static let magnification: Float = 1.25
     /// How far the date slides under the lens at an angle: 1 as it would without the glass, 0 not at all.
@@ -158,8 +176,7 @@ final class Magnifier {
         }
         picture.name = "Magnifier_Picture"
         picture.components.set(ModelComponent(mesh: try MeshResource(from: mesh), materials: [canvases[0].material]))
-        // Just under the lens's own surface, which adds the reflections.
-        picture.position.z = -0.000004
+        picture.position.z = Self.height
         root.addChild(picture)
 
         renderer = try RealityRenderer()
@@ -185,6 +202,8 @@ final class Magnifier {
     /// Brings the lens up to date. Call just before drawing the watch.
     /// - Returns: what that drawing must wait for.
     func update(_ look: Look) throws -> [RealityRenderer.MetalEventAction] {
+        // From behind, nobody sees it.
+        guard opacity > 0, look.eye.z > 0 else { return [] }
         let hasMoved = drawn.map { turned(from: $0.eye, to: look.eye) > 0.6 || simd_dot($0.up, look.up) < 0.9999 } ?? true
         let isDrawing = hasMoved || looksDifferent(look)
         if hasMoved { aim(look) }
@@ -223,7 +242,7 @@ final class Magnifier {
         let dark: Float = -12
         return abs(max(drawn.light, dark) - max(look.light, dark)) > 0.02
             || abs(drawn.lightAngle - look.lightAngle) > 0.5
-            || drawn.lume != look.lume || drawn.day != look.day
+            || drawn.lume != look.lume || abs(drawn.date - look.date) > 0.002
             || hands.contains { hand in
                 // The seconds hand turns 0.1° in a frame, less than shows, so this draws it in every other one.
                 hand.original.name != "DateWheel" && abs((hand.angle - hand.drawnAngle).remainder(dividingBy: 360)) > 0.15

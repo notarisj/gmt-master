@@ -62,6 +62,22 @@
   </div>
 </header>
 
+<div class="views controls" hidden>
+  <p id="view-note" role="status"></p>
+  <label class="spacing" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M12 5v14M15 5v14"/></svg>
+    <input type="range" id="spacing" min="0" max="2" step="0.01" value="1" aria-label="Space between the layers">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M12 5v14M20 5v14"/></svg>
+  </label>
+  <div class="modes" role="radiogroup" aria-label="View">
+    <label><input type="radio" name="view" value="outside" checked><span>Outside</span></label>
+    <label><input type="radio" name="view" value="movement"><span>Movement</span></label>
+    <label><input type="radio" name="view" value="exploded"><span>Exploded</span></label>
+  </div>
+</div>
+
+<div id="part" role="status" hidden><strong></strong><span></span></div>
+
 <footer class="bar controls">
   <p>A personal project. It isn’t made, endorsed or approved by Rolex.</p>
   <nav aria-label="Links">
@@ -89,7 +105,7 @@
           <label class="row" id="watch-row"><span>Watch<small id="watch-note" role="status"></small></span><select id="which-watch"></select></label>
           <label class="row" id="detail-row"><span>High detail<small id="detail-note" role="status">Finer edges up close</small></span><input type="checkbox" class="switch" id="is-detailed"></label>
           <label class="row"><span>Dim lights<small>The markers and hands glow in the dark</small></span><input type="checkbox" class="switch" id="dims-lights"></label>
-          <label class="row"><span>Play bezel sound</span><input type="checkbox" class="switch" id="plays-sound"></label>
+          <label class="row"><span>Play sounds<small>The bezel’s clicks, and the movement while it can be seen</small></span><input type="checkbox" class="switch" id="plays-sound"></label>
         </section>
       </div>
       <div id="saver-settings" role="tabpanel" aria-labelledby="saver-tab" hidden>

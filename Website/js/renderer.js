@@ -1,11 +1,17 @@
 // Draws the watch with WebGL 2: the app's materials under the app's studio lighting, and its lens over the date.
 import key from "../watch-key.js";
-import { act, dot, inverse, normalize, cross, subtract, length } from "./vector.js";
+import { act, clamp, dot, inverse, normalize, cross, subtract, length } from "./vector.js";
 import { halfView } from "./choreography.js";
+import { apart } from "./layers.js";
 import { diffuseLight, studio } from "./studio.js";
+import { Spring } from "./works.js";
 
 // In the order of Tools/pack-web-model.swift.
-const [, DIAL, GLASS, LENS, HOUR, MINUTE, SECOND, GMT, BEZEL, DATE_WHEEL] = Array(10).keys();
+const [, DIAL, GLASS, LENS, HOUR, MINUTE, SECOND, GMT, BEZEL, DATE_WHEEL, BRACELET, BACK] = Array(15).keys();
+/// Their names in layers.js.
+const groupNames = ["Case", "Dial", "Glass", "Lens", "HourHand", "MinuteHand", "SecondHand", "GmtHand", "Bezel", "DateWheel", "Bracelet", "Back", "Crown", "Gaskets", "Posts"];
+/// The parts of a movement have numbers of their own, from here on.
+const firstOfMovement = 100;
 
 /// The app's finishes. Colours as in sRGB; `coat` is a layer of clear lacquer.
 const finishes = [
@@ -21,6 +27,9 @@ const finishes = [
   { color: [0.02, 0.02, 0.02], metallic: 0, roughness: 0.6 }, // Its ink
   { color: [0.62, 0.63, 0.65], metallic: 1, roughness: 0.22 }, // Inner ring
   { color: [1, 1, 1], metallic: 0, roughness: 0.02, specular: 0.1, isClear: true }, // Sapphire
+  { color: [0.88, 0.7, 0.4], metallic: 1, roughness: 0.28 }, // Brass
+  { color: [0.62, 0.03, 0.14], metallic: 0, roughness: 0.1, coat: 1 }, // Ruby
+  { color: [0.16, 0.28, 0.62], metallic: 1, roughness: 0.22 }, // Blued steel
 ];
 const coatRoughness = 0.04;
 /// One picture of the studio for each, blurred as a surface that rough would show it.
@@ -36,6 +45,7 @@ const film = [
   0.8356, 0.8811, 0.9248, 0.9646, 0.9987, 1.0000, 1.0000, 1.0000, 1.0000,
 ];
 
+const degrees = 180 / Math.PI;
 const linear = (value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
 
 // MARK: - Shaders
@@ -52,18 +62,17 @@ const watchVertex = `${everywhere}
 layout(location = 0) in vec3 point;
 layout(location = 1) in vec2 folded;
 uniform vec4 box;       // The piece's middle and scale.
-uniform vec2 turn;      // The cosine and sine of how far it's turned, clockwise.
+uniform mat4 part;      // Where it is, and which way it's turned.
 uniform mat4 camera;
 // At the edge of a triangle, not beyond it.
 centroid out vec3 place;
 centroid out vec3 normal;
-vec3 turned(vec3 v) { return vec3(turn.x * v.x + turn.y * v.y, turn.x * v.y - turn.y * v.x, v.z); }
 void main() {
   vec3 n = vec3(folded, 1.0 - abs(folded.x) - abs(folded.y));
   float under = max(-n.z, 0.0);
   n.xy += vec2(n.x >= 0.0 ? -under : under, n.y >= 0.0 ? -under : under);
-  normal = turned(normalize(n));
-  place = turned(point * box.w + box.xyz);
+  normal = mat3(part) * normalize(n);
+  place = (part * vec4(point * box.w + box.xyz, 1.0)).xyz;
   gl_Position = camera * vec4(place, 1.0);
 }`;
 
@@ -80,6 +89,7 @@ uniform vec3 surface;   // Metallic, roughness, and reflectance straight on.
 uniform vec2 coat;      // Its strength and roughness.
 uniform vec3 glow;
 uniform bool isClear;
+uniform float opacity;
 centroid in vec3 place;
 centroid in vec3 normal;
 out vec4 result;
@@ -139,7 +149,7 @@ void main() {
     float f = coat.x * (0.04 + 0.96 * pow(1.0 - facing, 5.0));
     light = light * (1.0 - f) + reflection(mirrored, widened(coat.y, n)) * f;
   }
-  result = vec4(developed(light * exposure + glow), 1.0);
+  result = vec4(developed(light * exposure + glow) * opacity, opacity);
 }`.replaceAll("LAYERS", roughnesses.length).replace("SPREAD", "0.5");
 
 /// The lens shows a picture of the dial under it, each point looking up what a thin lens would show there: a
@@ -149,6 +159,7 @@ uniform sampler2D picture;
 uniform mat4 pictureCamera;
 uniform vec3 eye;
 uniform vec4 lens;      // Its middle, and half its length and width.
+uniform float opacity;
 centroid in vec3 place;
 out vec4 result;
 const float magnification = 1.25, slide = 0.85, date = -0.0004;
@@ -160,7 +171,7 @@ void main() {
   vec2 across = offset / lens.zw;
   float rim = min(1.0, dot(across, across));
   vec4 seen = pictureCamera * vec4(lens.xy + offset * mix(1.0 / magnification, 1.0, rim) + slid * mix(slide, 1.0, rim), date, 1.0);
-  result = vec4(texture(picture, clamp(seen.xy / seen.w * 0.5 + 0.5, 0.0, 1.0)).rgb, 1.0);
+  result = vec4(texture(picture, clamp(seen.xy / seen.w * 0.5 + 0.5, 0.0, 1.0)).rgb * opacity, opacity);
 }`;
 
 const wholeVertex = `${everywhere}
@@ -222,6 +233,110 @@ function values(bytes, start, count, into, stride, offset) {
   return start + count * 2;
 }
 
+/// Undoes `folded` there: a direction from a point on an octahedron laid flat.
+function unfolded(x, y) {
+  const n = [x, y, 1 - Math.abs(x) - Math.abs(y)];
+  const under = Math.max(-n[2], 0);
+  return normalize([n[0] + (n[0] >= 0 ? -under : under), n[1] + (n[1] >= 0 ? -under : under), n[2]]);
+}
+
+function folded([x, y, z]) {
+  const sum = Math.abs(x) + Math.abs(y) + Math.abs(z);
+  const [a, b] = [x / sum, y / sum];
+  return z >= 0 ? [a, b] : [(1 - Math.abs(b)) * (a >= 0 ? 1 : -1), (1 - Math.abs(a)) * (b >= 0 ? 1 : -1)];
+}
+
+// MARK: - Where the parts are
+
+// The model's file has the watch on its back, in mm: x, y and z there are x, -z and y here.
+
+/// Something turned clockwise by some radians, and moved towards the back by some mm.
+function turnedPart(angle, back) {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  return new Float32Array([c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, 0, 0, -back / 1000, 1]);
+}
+
+/// The steps that works.js gives for a part, one after the other.
+function movedPart(steps, back) {
+  // Three rows of a turn, each with how far it moves.
+  let rows = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
+  const mixRows = (i, j, c, s, a, b) => {
+    // Turns rows i and j about the point a, b of theirs.
+    const [p, q] = [rows[i], rows[j]];
+    rows = [...rows];
+    rows[i] = p.map((value, n) => c * value + s * q[n]);
+    rows[j] = p.map((value, n) => c * q[n] - s * value);
+    rows[i][3] += a - c * a - s * b;
+    rows[j][3] += b - c * b + s * a;
+  };
+  for (const [kind, ...step] of steps) {
+    if (kind === "slide") {
+      rows[0] = [...rows[0]];
+      rows[0][3] += step[0] / 1000;
+      continue;
+    }
+    const [c, s] = [Math.cos(step[2] / degrees), Math.sin(step[2] / degrees)];
+    if (kind === "y") mixRows(0, 1, c, s, step[0] / 1000, step[1] / 1000);
+    else mixRows(1, 2, c, s, step[1] / 1000, -step[0] / 1000);
+  }
+  rows[2][3] -= back / 1000;
+  return new Float32Array([0, 1, 2, 3].flatMap((column) => [...rows.map((row) => row[column]), column === 3 ? 1 : 0]));
+}
+
+const still = turnedPart(0, 0);
+
+/// How far along a ray the first triangle of a shape is, if that's nearer than `limit`.
+function rayHits(shape, place, eye, ray, limit) {
+  const { points, stride, box, triangles } = shape;
+  // The ray as the shape's own numbers have it.
+  const away = [0, 1, 2].map((i) => eye[i] - place[12 + i]);
+  const turned = (v) => [0, 1, 2].map((i) => v[0] * place[i * 4] + v[1] * place[i * 4 + 1] + v[2] * place[i * 4 + 2]);
+  const from = turned(away).map((value, i) => (value - box[i]) / box[3]);
+  const [dx, dy, dz] = turned(ray).map((value) => value / box[3]);
+  // The springs bend, but never out of this.
+  shape.edges ??= edgesOf(points, stride);
+  let [enter, leave] = [0, limit];
+  [dx, dy, dz].forEach((step, i) => {
+    const [a, b] = shape.edges[i].map((edge) => (edge - from[i]) / (step || 1e-12));
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+  });
+  if (enter > leave) return Infinity;
+  const [ox, oy, oz] = from;
+  let nearest = limit;
+  for (let i = 0; i < triangles.length; i += 3) {
+    const [a, b, c] = [triangles[i] * stride, triangles[i + 1] * stride, triangles[i + 2] * stride];
+    const ax = points[a], ay = points[a + 1], az = points[a + 2];
+    const ux = points[b] - ax, uy = points[b + 1] - ay, uz = points[b + 2] - az;
+    const vx = points[c] - ax, vy = points[c + 1] - ay, vz = points[c + 2] - az;
+    const px = dy * vz - dz * vy, py = dz * vx - dx * vz, pz = dx * vy - dy * vx;
+    const size = ux * px + uy * py + uz * pz;
+    if (size === 0) continue;
+    const tx = ox - ax, ty = oy - ay, tz = oz - az;
+    const u = (tx * px + ty * py + tz * pz) / size;
+    if (u < 0 || u > 1) continue;
+    const qx = ty * uz - tz * uy, qy = tz * ux - tx * uz, qz = tx * uy - ty * ux;
+    const v = (dx * qx + dy * qy + dz * qz) / size;
+    if (v < 0 || u + v > 1) continue;
+    const far = (vx * qx + vy * qy + vz * qz) / size;
+    if (far > 0 && far < nearest) nearest = far;
+  }
+  return nearest < limit ? nearest : Infinity;
+}
+
+function edgesOf(points, stride) {
+  return [0, 1, 2].map((axis) => {
+    let [low, high] = [Infinity, -Infinity];
+    for (let i = axis; i < points.length; i += stride) {
+      low = Math.min(low, points[i]);
+      high = Math.max(high, points[i]);
+    }
+    // A little more, for a spring that bends.
+    const more = (high - low) * (stride === 5 ? 0.1 : 0);
+    return [low - more, high + more];
+  });
+}
+
 // MARK: - Cameras
 
 /// A matrix for WebGL, column by column.
@@ -254,17 +369,21 @@ function looking(eye, target, up) {
 }
 
 const pictureSize = 512;
-const degrees = 180 / Math.PI;
 
 export class Renderer {
   #gl;
   #pieces = [];
+  /// The movement inside, once someone has asked for it.
+  #movement = [];
   #programs;
   #studio;
   #film;
   #matt = diffuseLight();
   #lens;
   #picture;
+  #chosen = null;
+  /// What was drawn last: the pieces, where they were, and the camera. For `partAt`.
+  #shown = null;
   /// What the lens's picture was last drawn for.
   #drawn = null;
 
@@ -284,18 +403,41 @@ export class Renderer {
     const model = await opened(url);
     if (!isWanted() || !this.#picture || this.#gl.isContextLost()) return;
     const old = this.#pieces;
-    this.#unpack(model);
-    for (const { array, buffers } of old) {
+    this.#pieces = this.#unpack(model);
+    this.#delete(old);
+    this.#drawn = null;
+  }
+
+  /// Puts a movement into the watch, in place of any other.
+  /// - Returns: how it moves; nothing if it's no longer wanted.
+  async open(url, isWanted) {
+    const model = await opened(url);
+    if (!isWanted() || !this.#picture || this.#gl.isContextLost()) return undefined;
+    const length = new DataView(model).getUint32(0, true);
+    const { parts, motion } = JSON.parse(new TextDecoder().decode(new Uint8Array(model, 4, length)));
+    this.close();
+    this.#movement = this.#unpack(model, 4 + length, parts, motion);
+    return motion;
+  }
+
+  /// Takes it out again.
+  close() {
+    this.#delete(this.#movement);
+    this.#movement = [];
+  }
+
+  #delete(pieces) {
+    for (const { array, buffers } of pieces) {
       this.#gl.deleteVertexArray(array);
       for (const buffer of buffers) this.#gl.deleteBuffer(buffer);
     }
-    this.#drawn = null;
   }
 
   #build(model) {
     const gl = this.#gl;
     this.#picture = undefined;
     this.#drawn = null;
+    this.#movement = [];
     if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) {
       throw new Error("This device can't draw the lighting");
     }
@@ -304,7 +446,7 @@ export class Renderer {
       lens: this.#program(watchVertex, lensFragment),
       blur: this.#program(wholeVertex, blurFragment),
     };
-    this.#unpack(model);
+    this.#pieces = this.#unpack(model);
     this.#light();
     this.#preparePicture();
   }
@@ -332,13 +474,14 @@ export class Renderer {
     return { program, uniforms };
   }
 
-  #unpack(buffer) {
+  /// - start: where the pieces begin. parts, motion: only of a movement.
+  #unpack(buffer, start = 0, parts = [], motion = null) {
     const gl = this.#gl;
     const view = new DataView(buffer);
     const bytes = new Uint8Array(buffer);
-    this.#pieces = [];
-    let at = 4;
-    for (let n = view.getUint32(0, true); n > 0; n--) {
+    const pieces = [];
+    let at = start + 4;
+    for (let n = view.getUint32(start, true); n > 0; n--) {
       const [group, finish, points, corners] = [0, 4, 8, 12].map((i) => view.getUint32(at + i, true));
       const box = [16, 20, 24, 28].map((i) => view.getFloat32(at + i, true));
       at += 32;
@@ -348,6 +491,11 @@ export class Renderer {
       const triangles = new Uint16Array(corners);
       at = values(bytes, at, corners, triangles, 1, 0);
 
+      const name = groupNames[group] ?? parts[group - firstOfMovement];
+      if (motion && name in motion.springs) {
+        pieces.push(this.#spring(name, motion, vertices, box, triangles, finishes[finish]));
+        continue;
+      }
       const array = gl.createVertexArray();
       const buffers = [gl.createBuffer(), gl.createBuffer()];
       gl.bindVertexArray(array);
@@ -360,7 +508,8 @@ export class Renderer {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
       gl.bindVertexArray(null);
-      this.#pieces.push({ group, finish: finishes[finish], box, array, buffers, corners });
+      const shape = { points: new Int16Array(vertices.buffer), stride: 6, box: [...box.slice(0, 3), box[3] / 32767], triangles };
+      pieces.push({ group, name, finish: finishes[finish], box, array, buffers, corners, shape });
 
       if (group === LENS) {
         const signed = new Int16Array(vertices.buffer);
@@ -376,6 +525,45 @@ export class Renderer {
         this.#lens = { centre: [...edges.map(([low, high]) => (low + high) / 2), 0], reach, radius: Math.max(...reach) * 1.5 };
       }
     }
+    return pieces;
+  }
+
+  /// A piece whose points move among themselves.
+  #spring(name, motion, vertices, box, triangles, finish) {
+    const gl = this.#gl;
+    const signed = new Int16Array(vertices.buffer);
+    const count = signed.length / 6;
+    const [points, normals] = [new Float32Array(count * 3), new Float32Array(count * 3)];
+    for (let i = 0; i < count; i++) {
+      const [x, y, z] = [0, 1, 2].map((axis) => ((signed[i * 6 + axis] / 32767) * box[3] + box[axis]) * 1000);
+      points.set([x, -z, y], i * 3);
+      const normal = unfolded(signed[i * 6 + 4] / 32767, signed[i * 6 + 5] / 32767);
+      normals.set([normal[0], -normal[2], normal[1]], i * 3);
+    }
+    const data = new Float32Array(count * 5);
+    const array = gl.createVertexArray();
+    const buffers = [gl.createBuffer(), gl.createBuffer()];
+    gl.bindVertexArray(array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
+    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    const spring = new Spring(name, motion, points, normals);
+    const bend = (amount) => {
+      if (!spring.bend(amount, points, normals)) return;
+      for (let i = 0; i < count; i++) {
+        const [x, y, z] = [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]];
+        data.set([x / 1000, z / 1000, -y / 1000, ...folded([normals[i * 3], normals[i * 3 + 2], -normals[i * 3 + 1]])], i * 5);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+    };
+    return { group: firstOfMovement, name, finish, box: [0, 0, 0, 1], array, buffers, corners: triangles.length, bend, shape: { points: data, stride: 5, box: [0, 0, 0, 1], triangles } };
   }
 
   #light() {
@@ -448,29 +636,90 @@ export class Renderer {
 
   /// - angles: of the hands, the bezel and the date wheel, in radians clockwise.
   /// - light: 0 dark, 1 fully lit; lightAngle: degrees the studio is turned; lume: 0 to 1.
-  draw({ camera, angles, light, lightAngle, lume }) {
+  /// - inside: the works of the movement, if it can be seen; how far it is apart, 1 being the usual; how much of the bracelet is
+  ///   there, 0 to 1; and the name of the part that stands out, if any.
+  draw({ camera, angles, light, lightAngle, lume, inside = null }) {
     const gl = this.#gl;
     if (!this.#picture || gl.isContextLost()) return;
-    const turns = [];
-    for (const [group, angle] of [[HOUR, angles.hour], [MINUTE, angles.minute], [SECOND, angles.second], [GMT, angles.gmt],
-      [BEZEL, angles.bezel], [DATE_WHEEL, ((angles.day - 1) / 31) * 2 * Math.PI]]) {
-      turns[group] = [Math.cos(angle), Math.sin(angle)];
+    const isOpen = inside !== null && this.#movement.length > 0;
+    const spreading = isOpen ? inside.apart : 0;
+    const turns = { HourHand: angles.hour, MinuteHand: angles.minute, SecondHand: angles.second, GmtHand: angles.gmt, Bezel: angles.bezel, DateWheel: angles.date };
+    /// Where each part is, by its name.
+    const places = new Map();
+    for (const piece of isOpen ? [...this.#pieces, ...this.#movement] : this.#pieces) {
+      const { name } = piece;
+      if (places.has(name)) continue;
+      const back = spreading > 0 ? spreading * apart(name) : 0;
+      const steps = isOpen && !(name in turns) ? inside.works.steps(name) : [];
+      places.set(name, steps.length > 0 ? movedPart(steps, back) : name in turns || back !== 0 ? turnedPart(turns[name] ?? 0, back) : still);
     }
     const look = { eye: camera.position, up: act(camera.orientation, [0, 1, 0]), light, lightAngle, lume, angles };
     gl.enable(gl.DEPTH_TEST);
-    this.#updatePicture(look, turns);
+    // As soon as the glass leaves the dial, its lens has nothing left to enlarge.
+    const lensOpacity = 1 - clamp(spreading / 0.04, 0, 1);
+    if (lensOpacity > 0) this.#updatePicture(look, turns);
 
     const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
     const away = length(camera.position);
-    const matrix = cameraMatrix(camera.position, camera.orientation, Math.max(0.005, away - 0.08), away + 0.08,
+    const reach = 0.08 + 0.14 * spreading;
+    const matrix = cameraMatrix(camera.position, camera.orientation, Math.max(0.005, away - reach), away + reach,
       (halfView * width) / height, halfView);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, width, height);
     this.#clear();
     this.#use(look, matrix);
-    for (const piece of this.#pieces) if (piece.group !== GLASS && piece.group !== LENS) this.#drawPiece(piece, turns);
+    const bracelet = isOpen ? inside.bracelet : 1;
+    // With the movement inside, there's a back that can be seen through.
+    const solid = this.#pieces.filter(({ group, finish }) => !finish.isClear && !(isOpen && group === BACK) && (group !== BRACELET || bracelet === 1));
+    this.#shown = { camera, places, pieces: isOpen ? [...this.#pieces.filter(({ group }) => group !== BACK && group !== BRACELET), ...this.#movement] : [] };
+    this.#chosen = isOpen ? inside.chosen : null;
+    for (const piece of solid) this.#drawPiece(piece, places.get(piece.name));
+    if (isOpen) {
+      const { springs } = inside.works.pose;
+      for (const piece of this.#movement) {
+        piece.bend?.(springs[piece.name]);
+        if (!piece.finish.isClear) this.#drawPiece(piece, places.get(piece.name));
+      }
+      if (bracelet > 0 && bracelet < 1) this.#drawFading(this.#pieces.filter(({ group }) => group === BRACELET), bracelet);
+    }
 
     // What the lens shows, then the reflections on the glass and on the lens itself.
+    if (lensOpacity > 0) this.#drawLens(camera, matrix, places.get("Lens"), lensOpacity);
+    this.#use(look, matrix);
+    this.#drawClear(places, [...this.#pieces, ...(isOpen ? this.#movement : [])].filter(({ finish }) => finish.isClear));
+    gl.bindVertexArray(null);
+  }
+
+  /// Which part is there, of a watch that shows its movement. What can be seen through only counts if nothing is behind it.
+  /// - point: from -1 to 1 across and up the view. reach: how far off a small part may be, in the same.
+  partAt(point, aspect, reach) {
+    if (!this.#shown) return null;
+    const hit = this.#partOn(point, aspect);
+    if (hit) return hit;
+    for (const part of [0.5, 1]) {
+      for (let i = 0; i < 8; i++) {
+        const angle = (i / 4) * Math.PI;
+        const near = this.#partOn([point[0] + Math.cos(angle) * part * reach / aspect, point[1] + Math.sin(angle) * part * reach], aspect);
+        if (near) return near;
+      }
+    }
+    return null;
+  }
+
+  #partOn([x, y], aspect) {
+    const { camera, places, pieces } = this.#shown;
+    const ray = act(camera.orientation, [x * halfView * aspect, y * halfView, -1]);
+    let [solid, clear] = [{ far: Infinity, name: null }, { far: Infinity, name: null }];
+    for (const { name, finish, shape } of pieces) {
+      const nearest = finish.isClear ? clear : solid;
+      const far = rayHits(shape, places.get(name) ?? still, camera.position, ray, nearest.far);
+      if (far < nearest.far) Object.assign(nearest, { far, name });
+    }
+    return solid.name ?? clear.name;
+  }
+
+  #drawLens(camera, matrix, place, opacity) {
+    const gl = this.#gl;
     const lens = this.#pieces.find((piece) => piece.group === LENS);
     const { program, uniforms } = this.#programs.lens;
     gl.useProgram(program);
@@ -482,14 +731,35 @@ export class Renderer {
     gl.uniform3fv(uniforms.eye, camera.position);
     gl.uniform4f(uniforms.lens, ...this.#lens.centre.slice(0, 2), ...this.#lens.reach);
     gl.uniform4fv(uniforms.box, lens.box);
-    gl.uniform2f(uniforms.turn, 1, 0);
+    gl.uniformMatrix4fv(uniforms.part, false, place);
+    gl.uniform1f(uniforms.opacity, opacity);
     gl.enable(gl.CULL_FACE);
+    if (opacity < 1) this.#blend();
     gl.bindVertexArray(lens.array);
     gl.drawElements(gl.TRIANGLES, lens.corners, gl.UNSIGNED_SHORT, 0);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+  }
 
-    this.#use(look, matrix);
-    this.#drawClear(turns, (piece) => piece.group === GLASS || piece.group === LENS);
-    gl.bindVertexArray(null);
+  #blend() {
+    const gl = this.#gl;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  }
+
+  /// Something that is only partly there. Of itself, only what is in front shows.
+  #drawFading(pieces, opacity) {
+    const gl = this.#gl;
+    gl.colorMask(false, false, false, false);
+    for (const piece of pieces) this.#drawPiece(piece, still);
+    gl.colorMask(true, true, true, true);
+    this.#blend();
+    gl.depthFunc(gl.LEQUAL);
+    gl.uniform1f(this.#programs.watch.uniforms.opacity, opacity);
+    for (const piece of pieces) this.#drawPiece(piece, still);
+    gl.uniform1f(this.#programs.watch.uniforms.opacity, 1);
+    gl.depthFunc(gl.LESS);
+    gl.disable(gl.BLEND);
   }
 
   #clear() {
@@ -514,37 +784,38 @@ export class Renderer {
     gl.uniform2f(uniforms.lamps, Math.cos(look.lightAngle / degrees), Math.sin(look.lightAngle / degrees));
     gl.uniform1f(uniforms.exposure, look.light);
     gl.uniformMatrix4fv(uniforms.camera, false, matrix);
+    gl.uniform1f(uniforms.opacity, 1);
     this.#lume = look.lume;
   }
 
   #lume = 0;
 
-  #drawPiece(piece, turns, specular = piece.finish.specular ?? 0.5) {
+  #drawPiece(piece, place, specular = piece.finish.specular ?? 0.5) {
     const gl = this.#gl;
     const { uniforms } = this.#programs.watch;
     const { color, metallic, roughness, coat = 0, glows, isClear = false } = piece.finish;
     gl.uniform4fv(uniforms.box, piece.box);
-    gl.uniform2fv(uniforms.turn, turns[piece.group] ?? [1, 0]);
+    gl.uniformMatrix4fv(uniforms.part, false, place);
     gl.uniform3fv(uniforms.color, color.map(linear));
     gl.uniform3f(uniforms.surface, metallic, roughness, 0.08 * specular);
     gl.uniform2f(uniforms.coat, coat, coatRoughness);
     // Chromalight: off-white by day, blue in the dark.
-    gl.uniform3fv(uniforms.glow, [0.16, 0.6, 1].map((value) => (glows ? linear(value) * this.#lume * 1.1 : 0)));
+    const more = piece.name === this.#chosen ? (isClear ? 0.03 : 0.12) : 0;
+    gl.uniform3fv(uniforms.glow, [0.16, 0.6, 1].map((value) => (glows ? linear(value) * this.#lume * 1.1 : 0) + more));
     gl.uniform1i(uniforms.isClear, isClear ? 1 : 0);
     gl.bindVertexArray(piece.array);
     gl.drawElements(gl.TRIANGLES, piece.corners, gl.UNSIGNED_SHORT, 0);
   }
 
-  #drawClear(turns, isWanted) {
+  #drawClear(places, pieces) {
     const gl = this.#gl;
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.#blend();
     gl.enable(gl.CULL_FACE);
     gl.depthMask(false);
     // The lens has just been drawn at exactly this depth.
     gl.depthFunc(gl.LEQUAL);
     // It isn't coated, so it reflects like plain sapphire.
-    for (const piece of this.#pieces) if (isWanted(piece)) this.#drawPiece(piece, turns, piece.group === LENS ? 0.2 : 0.1);
+    for (const piece of pieces) this.#drawPiece(piece, places.get(piece.name) ?? still, piece.group === LENS ? 0.2 : 0.1);
     gl.depthFunc(gl.LESS);
     gl.depthMask(true);
     gl.disable(gl.CULL_FACE);
@@ -575,9 +846,10 @@ export class Renderer {
     this.#clear();
     this.#use(shown, this.#picture.matrix);
     for (const piece of this.#pieces) {
-      if (piece.group === DIAL || (piece.group >= HOUR && piece.group !== BEZEL)) this.#drawPiece(piece, turns);
+      if (piece.group === DIAL) this.#drawPiece(piece, still);
+      else if (piece.group >= HOUR && piece.group <= DATE_WHEEL && piece.group !== BEZEL) this.#drawPiece(piece, turnedPart(turns[piece.name], 0));
     }
-    this.#drawClear(turns, (piece) => piece.group === GLASS);
+    this.#drawClear(new Map(), this.#pieces.filter((piece) => piece.group === GLASS));
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.#picture.smooth);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.#picture.plain);
     gl.blitFramebuffer(0, 0, pictureSize, pictureSize, 0, 0, pictureSize, pictureSize, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -586,16 +858,16 @@ export class Renderer {
 }
 
 function looksDifferent(last, look) {
-  const apart = (a, b) => Math.abs(degrees * (a - b - 2 * Math.PI * Math.round((a - b) / (2 * Math.PI))));
-  const isUnderLens = (angle) => apart(angle, Math.PI / 2) < 38;
+  const between = (a, b) => Math.abs(degrees * (a - b - 2 * Math.PI * Math.round((a - b) / (2 * Math.PI))));
+  const isUnderLens = (angle) => between(angle, Math.PI / 2) < 38;
   const stops = (light) => Math.max(Math.log2(Math.max(light, 1e-6)), -12);
   return Math.abs(stops(last.light) - stops(look.light)) > 0.02
     || Math.abs(last.lightAngle - look.lightAngle) > 0.5
     || Math.abs(last.lume - look.lume) >= 0.005
     || (last.lume !== look.lume && (look.lume === 0 || look.lume === 1))
-    || last.angles.day !== look.angles.day
+    || between(last.angles.date, look.angles.date) > 0.05
     || ["hour", "minute", "second", "gmt"].some((hand) => {
       const [now, before] = [look.angles[hand], last.angles[hand]];
-      return apart(now, before) > 0.15 && (isUnderLens(now) || isUnderLens(before));
+      return between(now, before) > 0.15 && (isUnderLens(now) || isUnderLens(before));
     });
 }

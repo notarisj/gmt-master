@@ -8,6 +8,7 @@ A 3D GMT watch for the Mac: a screen saver, an app to turn the watch round in, a
 
 - **A working watch.** The hands, the date and the 24-hour hand follow your Mac's clock, or a time server you choose, and the seconds hand sweeps smoothly.
 - **Two watches.** The GMT-Master, and GMT Automatic, an original design made for this app.
+- **A movement to look into.** GMT Automatic opens up to show its wheels and springs at work, or comes apart layer by layer.
 - **Second time zone.** Choose a place and the bezel turns to it. Read the green hand against the bezel for the hour there.
 - **Lettering to match.** The clock has the same thin digits as the date on the watch, and the words beside it are in a light slab serif made for this app.
 - **The bezel clicks** as it turns, like a real one. The sound can be turned off.
@@ -54,7 +55,8 @@ Open **GMT Master** (not in the screen saver only download) to look at the watch
 
 - **Turn it:** drag, or use the arrow keys. Double-click to put it back.
 - **Zoom:** pinch, scroll, or press ⌘+ and ⌘−.
-- **Turn the bezel:** drag it round. It has 24 clicks, as on the real one, and you can hear them. Settings has a switch for the sound.
+- **Turn the bezel:** drag it round. It has 24 clicks, as on the real one, and you can hear them. Settings has a switch for the sounds.
+- **Look inside:** with GMT Automatic, choose **Movement** or **Exploded** at the top, or press ⌘2 or ⌘3.
 - **See it glow:** click the light bulb, or press ⌘L.
 
 ## The wallpaper
@@ -76,13 +78,33 @@ Choose one under **Watch**, in Settings for the window and the wallpaper, in Opt
 
 ![GMT Automatic beside the time, the date and the time in New York](docs/images/sample-watch.jpg)
 
+## The movement
+
+![The movement through the back of the watch](docs/images/movement.jpg)
+![Every layer of the watch in a row](docs/images/exploded.jpg)
+
+GMT Automatic has an automatic movement of more than forty parts, designed with the watch. **Movement** shows it through the back and **Exploded** shows all the layers of the watch in a row, both in the app's window and on the website. The screen saver and the wallpaper don't have it.
+
+It isn't an animation. Everything is worked out from the exact time and the numbers of teeth: the balance beats eight times a second, the wheels turn the hands, and the date jumps at midnight.
+
+- **Turn the watch** and the rotor swings. Either way, it winds the mainspring.
+- **Point at a part** to see what it is and what it does. On a phone, tap it.
+- **Move the slider** in Exploded to bring the layers closer together or further apart. In the app, ⌥⌘[ and ⌥⌘] do the same; on the website, < and >.
+- **Drag the crown** to wind it by hand.
+- **Pull the crown out** a little and turn it to set the date, or all the way to stop the watch and set the hands. Push it back in, and the watch goes on from there.
+- **Reset View**, or a double-click, sets it to the exact time and date again.
+
+In the app, **View ▸ Crown** has the same. On the website, C moves the crown, and the comma and full stop turn it. Two things are kinder than in a real watch: it never runs down, and the date is right after a short month.
+
+It ticks while you look at it. The sounds were made for this app, not recorded, and Settings turns them off. On the website, it's another download of up to 1.0 MB, only for those who open it.
+
 ## High detail
 
 **High detail**, in Settings, in Options and on the website, draws the metal and the markers with finer edges, which shows when the watch is close. It takes up to about 65 MB more memory in the app, and a download of up to 2.6 MB on the website.
 
 ## The website
 
-[notarisj.github.io/gmt-master](https://notarisj.github.io/gmt-master/) shows the same watch in a browser. **Screen Saver** plays the same shots as the app, with the time and date beside the watch. **Watch** is the watch alone, to turn, zoom and click the bezel. Its settings are the app's (the watch, the time and date, the bezel sound, how often the view changes, High detail, a time server and the second time zone), a switch to dim the lights, and the time zone the watch shows, which is the visitor's own unless they choose another.
+[notarisj.github.io/gmt-master](https://notarisj.github.io/gmt-master/) shows the same watch in a browser. **Screen Saver** plays the same shots as the app, with the time and date beside the watch. **Watch** is the watch alone, to turn, zoom, click the bezel and look inside. Its settings are the app's (the watch, the time and date, the sounds, how often the view changes, High detail, a time server and the second time zone), a switch to dim the lights, and the time zone the watch shows, which is the visitor's own unless they choose another.
 
 On an iPhone or iPad, open it in Safari and choose Share ▸ Add to Home Screen, and it becomes an app of its own, full screen, which also works without a network.
 
@@ -139,6 +161,7 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/Magnifier.swift` | The glass lens over the date |
 | `GMT Master/MeshMerging.swift` | Joins still parts of the model, so that they cost less to draw |
 | `GMT Master/Movement.swift` | Turns the time into hand, date and bezel angles |
+| `GMT Master/Works.swift`, `WatchInside.swift`, `Layers.swift` | The movement: how it turns, how it's drawn, and how the watch comes apart |
 | `GMT Master/ExactTime.swift`, `TimeServer.swift` | The time everything shows, and how a time server is asked for it |
 | `GMT Master/Choreography.swift` | The camera shots |
 | `GMT Master/BezelSound.swift` | The click of the bezel |
@@ -146,6 +169,7 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `GMT Master/Stage.swift` | Shares the watch and clock out between displays |
 | `GMT Master/ClockOverlay.swift` | The time and date text |
 | `GMT Master App/` | The app: its window, Settings and the wallpaper |
+| `GMT Master App/MovementRun.swift`, `MovementSound.swift` | Runs the movement by the exact time, and what can be heard of it |
 | `GMT Master Screen Saver Only/` | The app that holds only the screen saver |
 | `Sample Watch/` | The model of GMT Automatic, and the script that makes it |
 | `docs/MODEL.md`, `MODEL-PROMPT.md` | What the model of a watch has to be like, and a prompt to have an AI design one |
@@ -153,11 +177,12 @@ NOTARY_PROFILE=<your profile> Tools/release.sh
 | `Tools/make-detailed-parts.swift` | Makes the parts for High detail from a finer version of a model |
 | `Tools/check-model.swift` | Checks a model against [docs/MODEL.md](docs/MODEL.md) |
 | `Tools/seal-model.swift` | Gets the 3D models ready for the app, encrypted |
-| `Website/` | The website: `choreography.js`, `movement.js` and `orbit.js` are translations of the app's own files, and `renderer.js` draws the watch |
+| `Website/` | The website: `choreography.js`, `movement.js`, `orbit.js`, `works.js` and `layers.js` are translations of the app's own files, and `renderer.js` draws the watch |
 | `Tools/pack-web-model.swift` | Packs and encrypts the 3D models for the website |
 | `Tools/make-web-icons.swift` | Makes the website's icons from the app's |
 | `Tools/publish-website.sh` | Puts the website on GitHub Pages |
 | `Tools/make-bezel-sound.swift` | Makes the clicks of the bezel |
+| `Tools/make-movement-sounds.swift` | Makes the sounds of the movement |
 | `Tools/make-numerals.py`, `make-text-font.py` | Make the two fonts, Watch Numerals and Zulu Slab. `shapes.py` and `truetype.py` are shared by them |
 
 See the [changelog](CHANGELOG.md) for what changed in each version.
@@ -166,4 +191,4 @@ See the [changelog](CHANGELOG.md) for what changed in each version.
 
 This is a personal project. It isn't made, endorsed or approved by Rolex. Rolex and GMT-Master are trademarks of Rolex.
 
-The code, the two fonts, the sound of the bezel and GMT Automatic with its model are under the [MIT License](LICENSE). The 3D model of the GMT-Master, the pictures made from it, and the names and logos of Rolex aren't. That model is based on one that was bought, and may not be taken out of the app, passed on or used on its own.
+The code, the two fonts, the sounds and GMT Automatic with its model are under the [MIT License](LICENSE). The 3D model of the GMT-Master, the pictures made from it, and the names and logos of Rolex aren't. That model is based on one that was bought, and may not be taken out of the app, passed on or used on its own.
