@@ -11,6 +11,7 @@ final class WindowModel {
     var isMain = false
     var view = WatchView.outside
     var crown = CrownPosition.pushedIn
+    var seesThroughDial = false
     /// Whether the chosen watch has a movement to look at.
     var hasMovement = false
 
@@ -40,6 +41,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     private static let reset = NSToolbarItem.Identifier("Reset")
     private static let views = NSToolbarItem.Identifier("Views")
     private static let spacing = NSToolbarItem.Identifier("Spacing")
+    private static let clearness = NSToolbarItem.Identifier("DialTransparency")
     /// From all together to twice the usual.
     private static let spacings = 0.0...2.0
 
@@ -68,7 +70,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         window.contentView = watch
         super.init(window: window)
 
-        let toolbar = NSToolbar(identifier: "MainToolbar3")
+        let toolbar = NSToolbar(identifier: "MainToolbar4")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = true
@@ -116,6 +118,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
 
     @objc private func changeSpacing(_ sender: NSSlider) { watch.spacing = sender.doubleValue }
 
+    @objc func toggleDial(_ sender: Any?) {
+        watch.clearness = watch.clearness > 0 ? 0 : 1
+        showViews()
+    }
+
+    @objc private func changeClearness(_ sender: NSSlider) {
+        watch.clearness = sender.doubleValue
+        showViews()
+    }
+
     // MARK: - Views
 
     func choose(_ view: WatchView) {
@@ -135,17 +147,39 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         let hasMovement = WatchVersion.hasMovement(version.watch, in: .main)
         if model.hasMovement != hasMovement { model.hasMovement = hasMovement }
         if model.view != watch.view { model.view = watch.view }
+        if model.seesThroughDial != (watch.clearness > 0) { model.seesThroughDial = watch.clearness > 0 }
         if model.crown != watch.crownPosition { model.crown = watch.crownPosition }
         for item in window?.toolbar?.items ?? [] {
             if item.itemIdentifier == Self.views { showViews(on: item) }
-            if item.itemIdentifier == Self.spacing { showSpacing(on: item) }
+            showSlider(on: item)
         }
     }
 
-    /// Only while the layers are apart.
-    private func showSpacing(on item: NSToolbarItem) {
-        item.isHidden = !model.hasMovement || model.view != .exploded
-        (item.view as? NSSlider)?.doubleValue = watch.spacing
+    /// Each only in the view that it's for.
+    private func showSlider(on item: NSToolbarItem) {
+        let (view, value): (WatchView, Double)
+        switch item.itemIdentifier {
+        case Self.spacing: (view, value) = (.exploded, watch.spacing)
+        case Self.clearness: (view, value) = (.movement, watch.clearness)
+        default: return
+        }
+        item.isHidden = !model.hasMovement || model.view != view
+        if let slider = item.view as? NSSlider, slider.doubleValue != value { slider.doubleValue = value }
+    }
+
+    private func slider(_ identifier: NSToolbarItem.Identifier, value: Double, range: ClosedRange<Double>, action: Selector,
+                        name: String, help: String) -> NSToolbarItem {
+        let slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: self, action: action)
+        slider.controlSize = .small
+        slider.widthAnchor.constraint(equalToConstant: 110).isActive = true
+        slider.setAccessibilityLabel(name)
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.view = slider
+        item.label = name
+        item.paletteLabel = name
+        item.toolTip = help
+        showSlider(on: item)
+        return item
     }
 
     private func showViews(on item: NSToolbarItem) {
@@ -156,11 +190,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     // MARK: - NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Self.views, .flexibleSpace, Self.spacing, .space, Self.lights, Self.reset]
+        [.flexibleSpace, Self.views, .flexibleSpace, Self.clearness, Self.spacing, .space, Self.lights, Self.reset]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.views, Self.spacing, Self.lights, Self.reset, .flexibleSpace, .space]
+        [Self.views, Self.clearness, Self.spacing, Self.lights, Self.reset, .flexibleSpace, .space]
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
@@ -176,18 +210,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             return group
         }
         if identifier == Self.spacing {
-            let slider = NSSlider(value: watch.spacing, minValue: Self.spacings.lowerBound, maxValue: Self.spacings.upperBound,
-                                  target: self, action: #selector(changeSpacing))
-            slider.controlSize = .small
-            slider.widthAnchor.constraint(equalToConstant: 110).isActive = true
-            let item = NSToolbarItem(itemIdentifier: identifier)
-            item.view = slider
-            item.label = String(localized: "Spacing")
-            item.paletteLabel = item.label
-            item.toolTip = String(localized: "Bring the layers closer together or further apart")
-            slider.setAccessibilityLabel(item.toolTip)
-            showSpacing(on: item)
-            return item
+            return slider(identifier, value: watch.spacing, range: Self.spacings, action: #selector(changeSpacing),
+                          name: String(localized: "Spacing"),
+                          help: String(localized: "Bring the layers closer together or further apart"))
+        }
+        if identifier == Self.clearness {
+            return slider(identifier, value: watch.clearness, range: 0...1, action: #selector(changeClearness),
+                          name: String(localized: "Dial Transparency"),
+                          help: String(localized: "See the movement through the dial"))
         }
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.isBordered = true
@@ -230,6 +260,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         model.isMain = false
         model.view = .outside
         model.crown = .pushedIn
+        model.seesThroughDial = false
         window?.delegate = nil
         watch.end()
         onClose?()

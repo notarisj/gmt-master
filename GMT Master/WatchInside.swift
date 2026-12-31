@@ -27,6 +27,8 @@ final class WatchInside {
         var spreading: Double
         /// How much of the bracelet is there, 0 to 1.
         var bracelet: Double
+        /// How far the dial and the plate behind it can be seen through, 0 to 1.
+        var clearness = 0.0
     }
 
     /// Something that moves as a whole.
@@ -57,6 +59,10 @@ final class WatchInside {
     private var parts: [Part] = []
     private let bracelet: Entity
     private let solidBack: Entity
+    /// What hides the movement from the front and can be made clear. The print, the markers, the ring round the dial and the days
+    /// stay, to read the time and the date by.
+    private let front: [Entity]
+    private var clearness = 0.0
     private var hairspring: Spring
     private var mainspring: Spring
     private var isOpen = true
@@ -132,6 +138,7 @@ final class WatchInside {
         mechanism = Mechanism(motion)
         bracelet = try part("Layer_\(Self.bracelet)")
         solidBack = try part("Layer_\(Self.solidBack)")
+        front = try ["Dial_Base_Mesh", "DateWheel_Mesh", "DateWheel_Teeth", "Movement_MainPlate"].map(part)
         for name in Self.turned {
             let entity = try part(name)
             parts.append(Part(entity: entity, name: name, rest: entity.position, isTurned: true, isOfMovement: false))
@@ -207,6 +214,11 @@ final class WatchInside {
             }
         }
         fade(bracelet, to: look?.bracelet ?? 1)
+        let clearness = look?.clearness ?? 0
+        if clearness != self.clearness {
+            self.clearness = clearness
+            for entity in front { fade(entity, to: 1 - 0.94 * clearness) }
+        }
         if let look {
             bend(&hairspring, to: look.pose.hairspring)
             bend(&mainspring, to: look.pose.mainspring)
@@ -279,6 +291,7 @@ extension WatchInside {
             let toPart = entity.transformMatrix(relativeTo: nil).inverse
             let from = toPart * SIMD4(eye, 1), along = toPart * SIMD4(ray, 0)
             let isClear = (model.materials.first as? PhysicallyBasedMaterial)?.writesDepth == false
+                || clearness > 0.3 && front.contains { $0 === entity }
             let limit = (isClear ? clear : solid)?.distance ?? .infinity
             guard let distance = distance(to: entity, model, from: [from.x, from.y, from.z], along: [along.x, along.y, along.z],
                                           limit: limit) else { continue }

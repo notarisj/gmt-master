@@ -80,6 +80,9 @@ let spacing = 1;
 let shownSpacing = 1;
 /// How far each part is from where it belongs.
 const apartNow = () => smooth(spreading) * shownSpacing;
+/// How far the dial and the plate behind it can be seen through in the Movement view, 0 to 1: as chosen, and on the way there.
+let clearness = 0;
+let shownClearness = 0;
 const crown = new CrownGrip();
 let lastTouch = 0;
 const touch = () => { lastTouch = performance.now(); };
@@ -130,7 +133,7 @@ export function advance(delta) {
   if (bezelClicks.hasClicked(angles.bezel) && settings.playsSound && (watch || saver.isLit)) sound.play("bezel");
   renderer.draw({
     camera: cameraFor(shot.pose, shot.framing, aspect), angles, light: shot.light, lightAngle: shot.lightAngle, lume: shot.lume,
-    inside: isOpen() ? { works, apart: apartNow(), bracelet: smooth(bracelet), chosen: pointed.part } : null,
+    inside: isOpen() ? { works, apart: apartNow(), bracelet: smooth(bracelet), clearness: shownClearness, chosen: pointed.part } : null,
   });
   point();
 
@@ -162,6 +165,8 @@ function saverView(time, delta) {
 /// As the app's WatchModelView.
 function watchView(delta, aspect) {
   shownSpacing = reducedMotion.matches || Math.abs(spacing - shownSpacing) < 0.001 ? spacing : mix(shownSpacing, spacing, 1 - Math.exp(-14 * delta));
+  const clear = view === "movement" ? clearness : 0;
+  shownClearness = reducedMotion.matches || Math.abs(clear - shownClearness) < 0.002 ? clear : mix(shownClearness, clear, 1 - Math.exp(-9 * delta));
   orbit.fit(aspect, shownSpacing, !reducedMotion.matches);
   orbit.advance(delta);
   bezel.advance(delta);
@@ -363,7 +368,8 @@ function showViews() {
   find(".views").hidden = !hasViews;
   body.classList.toggle("has-views", hasViews);
   find(`input[value="${view}"]`).checked = true;
-  find(".spacing").hidden = !hasViews || view !== "exploded";
+  find(".for-exploded").hidden = !hasViews || view !== "exploded";
+  find(".for-movement").hidden = !hasViews || view !== "movement";
 }
 
 function setSpacing(amount) {
@@ -372,6 +378,17 @@ function setSpacing(amount) {
   touch();
 }
 find("#spacing").addEventListener("input", (event) => setSpacing(Number(event.target.value)));
+
+/// Lets the movement be seen through the dial. That's from the front, so the watch turns round for it.
+function setClearness(amount) {
+  const wasClear = clearness > 0;
+  clearness = clamp(amount, 0, 1);
+  find("#clearness").value = clearness;
+  touch();
+  orbit.isThroughDial = clearness > 0;
+  if (clearness > 0 && !wasClear && view === "movement") orbit.faceFront(reducedMotion.matches ? 0 : 0.9);
+}
+find("#clearness").addEventListener("input", (event) => setClearness(Number(event.target.value)));
 
 let noteTimer = 0;
 function note(text, seconds = 0) {
@@ -859,6 +876,7 @@ canvas.addEventListener("wheel", (event) => {
 
 function resetView() {
   touch();
+  setClearness(0);
   orbit.reset(!reducedMotion.matches);
   bezel.reset();
   setSpacing(1);
@@ -889,6 +907,7 @@ const keys = {
   "]": () => bezel.turn(1),
   "<": withWorks(() => setSpacing(spacing - 0.2)),
   ">": withWorks(() => setSpacing(spacing + 0.2)),
+  t: () => { if (view === "movement" && works) setClearness(clearness > 0 ? 0 : 1); },
   c: withWorks(() => pullCrown((works.crown + 1) % 3)),
   ",": withWorks(() => works.turnCrown(-36)),
   ".": withWorks(() => works.turnCrown(36)),

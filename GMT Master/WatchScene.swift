@@ -157,6 +157,7 @@ final class WatchScene {
         }
         if let parts = self.inside {
             parts.show(inside)
+            magnifier.clearness = inside?.clearness ?? 0
             magnifier.lift = -(inside?.spreading ?? 0) * Layers.distance(of: "Glass") / 1_000
         }
 

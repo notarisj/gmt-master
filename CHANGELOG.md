@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6 (31 December 2026)
+
+- See GMT Automatic at work from the front: in Movement, a slider makes the dial, the date ring and the plate behind them transparent. The hands, the markers and the date stay, so you can still tell the time.
+- The rotor always comes to rest at the bottom. Before, it could stop on one side, or even at the top.
+- The website does about half the work for each frame of the movement.
+
 ## 3.5 (30 December 2026)
 
 - GMT Automatic has a whole movement inside. In the window and on the website, choose Movement to look at it through the back, or Exploded to see every layer of the watch side by side. The screen saver and the wallpaper are as they were.

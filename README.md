@@ -89,6 +89,7 @@ It isn't an animation. Everything is worked out from the exact time and the numb
 
 - **Turn the watch** and the rotor swings. Either way, it winds the mainspring.
 - **Point at a part** to see what it is and what it does. On a phone, tap it.
+- **See through the dial:** move the slider in Movement, and the watch turns round to show its works from the front. In the app, ⇧⌘D does the same; on the website, T.
 - **Move the slider** in Exploded to bring the layers closer together or further apart. In the app, ⌥⌘[ and ⌥⌘] do the same; on the website, < and >.
 - **Drag the crown** to wind it by hand.
 - **Pull the crown out** a little and turn it to set the date, or all the way to stop the watch and set the hands. Push it back in, and the watch goes on from there.

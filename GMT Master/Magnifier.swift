@@ -49,15 +49,13 @@ final class Magnifier {
     var lift = 0.0 {
         didSet {
             guard lift != oldValue else { return }
-            opacity = max(0, 1 - lift / 0.004)
             picture.position.z = Self.height + Float(lift)
-            picture.isEnabled = opacity > 0
-            if opacity < 1 {
-                picture.components.set(OpacityComponent(opacity: Float(opacity)))
-            } else {
-                picture.components.remove(OpacityComponent.self)
-            }
+            fade()
         }
+    }
+    /// How far the dial can be seen through, 0 to 1. The picture shows a solid one, so it goes.
+    var clearness = 0.0 {
+        didSet { if clearness != oldValue { fade() } }
     }
     private var opacity = 1.0
 
@@ -195,6 +193,16 @@ final class Magnifier {
         parts += surroundings
         renderer.entities.append(contentsOf: parts + [lights, camera])
         renderer.activeCamera = camera
+    }
+
+    private func fade() {
+        opacity = max(0, 1 - lift / 0.004) * max(0, 1 - clearness / 0.15)
+        picture.isEnabled = opacity > 0
+        if opacity < 1 {
+            picture.components.set(OpacityComponent(opacity: Float(opacity)))
+        } else {
+            picture.components.remove(OpacityComponent.self)
+        }
     }
 
     // MARK: - Every frame

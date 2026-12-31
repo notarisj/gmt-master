@@ -32,6 +32,11 @@ const finishes = [
   { color: [0.16, 0.28, 0.62], metallic: 1, roughness: 0.22 }, // Blued steel
 ];
 const coatRoughness = 0.04;
+
+/// What hides the movement from the front and can be made clear, from the back forwards.
+const frontParts = ["MainPlate", "DateWheel", "Dial"];
+/// The print, the markers, the ring round the dial and the days stay, to read the time and the date by.
+const isOfFront = ({ name, finish }) => name === "MainPlate" || (name === "DateWheel" && finish !== finishes[9]) || (name === "Dial" && finish === finishes[4]);
 /// One picture of the studio for each, blurred as a surface that rough would show it.
 const roughnesses = [0.02, 0.05, 0.08, 0.12, 0.16, 0.22, 0.32, 0.45, 0.6, 0.8];
 
@@ -288,17 +293,25 @@ function rayHits(shape, place, eye, ray, limit) {
   const from = turned(away).map((value, i) => (value - box[i]) / box[3]);
   const [dx, dy, dz] = turned(ray).map((value) => value / box[3]);
   // The springs bend, but never out of this.
-  shape.edges ??= edgesOf(points, stride);
-  let [enter, leave] = [0, limit];
-  [dx, dy, dz].forEach((step, i) => {
-    const [a, b] = shape.edges[i].map((edge) => (edge - from[i]) / (step || 1e-12));
-    enter = Math.max(enter, Math.min(a, b));
-    leave = Math.min(leave, Math.max(a, b));
-  });
-  if (enter > leave) return Infinity;
+  shape.edges ??= edgesOf(points, stride).flat();
   const [ox, oy, oz] = from;
+  const [sx, sy, sz] = [dx, dy, dz].map((step) => 1 / (step || 1e-12));
+  /// Whether the ray meets the box whose six edges start at `at`, nearer than `nearest`.
+  const meets = (edges, at) => {
+    const ax = (edges[at] - ox) * sx, bx = (edges[at + 1] - ox) * sx;
+    const ay = (edges[at + 2] - oy) * sy, by = (edges[at + 3] - oy) * sy;
+    const az = (edges[at + 4] - oz) * sz, bz = (edges[at + 5] - oz) * sz;
+    return Math.max(0, Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz)) <= Math.min(nearest, Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz));
+  };
   let nearest = limit;
+  if (!meets(shape.edges, 0)) return Infinity;
+  // Most of a big piece is nowhere near the ray. The springs' points move, so theirs has no boxes.
+  if (stride !== 5) shape.boxes ??= boxesOf(shape);
   for (let i = 0; i < triangles.length; i += 3) {
+    if (shape.boxes && i % boxed === 0 && !meets(shape.boxes, (i / boxed) * 6)) {
+      i += boxed - 3;
+      continue;
+    }
     const [a, b, c] = [triangles[i] * stride, triangles[i + 1] * stride, triangles[i + 2] * stride];
     const ax = points[a], ay = points[a + 1], az = points[a + 2];
     const ux = points[b] - ax, uy = points[b + 1] - ay, uz = points[b + 2] - az;
@@ -316,6 +329,27 @@ function rayHits(shape, place, eye, ray, limit) {
     if (far > 0 && far < nearest) nearest = far;
   }
   return nearest < limit ? nearest : Infinity;
+}
+
+/// How many corners share a box: 64 triangles, which are mostly near one another.
+const boxed = 192;
+
+function boxesOf({ points, stride, triangles }) {
+  const boxes = new Float32Array(Math.ceil(triangles.length / boxed) * 6);
+  for (let first = 0, at = 0; first < triangles.length; first += boxed, at += 6) {
+    const last = Math.min(first + boxed, triangles.length);
+    for (let axis = 0; axis < 3; axis++) {
+      let [low, high] = [Infinity, -Infinity];
+      for (let i = first; i < last; i++) {
+        const value = points[triangles[i] * stride + axis];
+        if (value < low) low = value;
+        if (value > high) high = value;
+      }
+      boxes[at + axis * 2] = low;
+      boxes[at + axis * 2 + 1] = high;
+    }
+  }
+  return boxes;
 }
 
 function edgesOf(points, stride) {
@@ -642,7 +676,7 @@ export class Renderer {
   /// - angles: of the hands, the bezel and the date wheel, in radians clockwise.
   /// - light: 0 dark, 1 fully lit; lightAngle: degrees the studio is turned; lume: 0 to 1.
   /// - inside: the works of the movement, if it can be seen; how far it is apart, 1 being the usual; how much of the bracelet is
-  ///   there, 0 to 1; and the name of the part that stands out, if any.
+  ///   there, 0 to 1; how clear the front is, 0 to 1; and the name of the part that stands out, if any.
   draw({ camera, angles, light, lightAngle, lume, inside = null }) {
     const gl = this.#gl;
     if (!this.#picture || gl.isContextLost()) return;
@@ -661,7 +695,9 @@ export class Renderer {
     const look = { eye: camera.position, up: act(camera.orientation, [0, 1, 0]), light, lightAngle, lume, angles };
     gl.enable(gl.DEPTH_TEST);
     // As soon as the glass leaves the dial, its lens has nothing left to enlarge.
-    const lensOpacity = 1 - clamp(spreading / 0.04, 0, 1);
+    // It shows a solid dial, so it goes as the dial gets clear.
+    const clearness = isOpen ? inside.clearness : 0;
+    const lensOpacity = (1 - clamp(spreading / 0.04, 0, 1)) * (1 - clamp(clearness / 0.15, 0, 1));
     if (lensOpacity > 0) this.#updatePicture(look, turns);
 
     const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
@@ -675,17 +711,25 @@ export class Renderer {
     this.#use(look, matrix);
     const bracelet = isOpen ? inside.bracelet : 1;
     // With the movement inside, there's a back that can be seen through.
-    const solid = this.#pieces.filter(({ group, finish }) => !finish.isClear && !(isOpen && group === BACK) && (group !== BRACELET || bracelet === 1));
-    this.#shown = { camera, places, pieces: isOpen ? [...this.#pieces.filter(({ group }) => group !== BACK && group !== BRACELET), ...this.#movement] : [] };
+    const isFading = clearness > 0 ? isOfFront : () => false;
+    const solid = this.#pieces.filter((piece) => !isFading(piece)).filter(({ group, finish }) => !finish.isClear && !(isOpen && group === BACK) && (group !== BRACELET || bracelet === 1));
+    this.#shown = { camera, places, seesThrough: clearness > 0.3 ? isOfFront : () => false, pieces: isOpen ? [...this.#pieces.filter(({ group }) => group !== BACK && group !== BRACELET), ...this.#movement] : [] };
     this.#chosen = isOpen ? inside.chosen : null;
     for (const piece of solid) this.#drawPiece(piece, places.get(piece.name));
     if (isOpen) {
       const { springs } = inside.works.pose;
       for (const piece of this.#movement) {
         piece.bend?.(springs[piece.name]);
-        if (!piece.finish.isClear) this.#drawPiece(piece, places.get(piece.name));
+        if (!piece.finish.isClear && !isFading(piece)) this.#drawPiece(piece, places.get(piece.name));
       }
-      if (bracelet > 0 && bracelet < 1) this.#drawFading(this.#pieces.filter(({ group }) => group === BRACELET), bracelet);
+      if (bracelet > 0 && bracelet < 1) this.#drawFading(this.#pieces.filter(({ group }) => group === BRACELET), bracelet, places);
+      if (clearness > 0) {
+        // The farthest first, whichever side they're seen from.
+        const layers = camera.position[2] > 0 ? frontParts : frontParts.toReversed();
+        for (const name of layers) {
+          this.#drawFading([...this.#pieces, ...this.#movement].filter((piece) => piece.name === name && isOfFront(piece)), 1 - 0.94 * clearness, places);
+        }
+      }
     }
 
     // What the lens shows, then the reflections on the glass and on the lens itself.
@@ -712,11 +756,12 @@ export class Renderer {
   }
 
   #partOn([x, y], aspect) {
-    const { camera, places, pieces } = this.#shown;
+    const { camera, places, pieces, seesThrough } = this.#shown;
     const ray = act(camera.orientation, [x * halfView * aspect, y * halfView, -1]);
     let [solid, clear] = [{ far: Infinity, name: null }, { far: Infinity, name: null }];
-    for (const { name, finish, shape } of pieces) {
-      const nearest = finish.isClear ? clear : solid;
+    for (const piece of pieces) {
+      const { name, finish, shape } = piece;
+      const nearest = finish.isClear || seesThrough(piece) ? clear : solid;
       const far = rayHits(shape, places.get(name) ?? still, camera.position, ray, nearest.far);
       if (far < nearest.far) Object.assign(nearest, { far, name });
     }
@@ -753,15 +798,15 @@ export class Renderer {
   }
 
   /// Something that is only partly there. Of itself, only what is in front shows.
-  #drawFading(pieces, opacity) {
+  #drawFading(pieces, opacity, places) {
     const gl = this.#gl;
     gl.colorMask(false, false, false, false);
-    for (const piece of pieces) this.#drawPiece(piece, still);
+    for (const piece of pieces) this.#drawPiece(piece, places.get(piece.name));
     gl.colorMask(true, true, true, true);
     this.#blend();
     gl.depthFunc(gl.LEQUAL);
     gl.uniform1f(this.#programs.watch.uniforms.opacity, opacity);
-    for (const piece of pieces) this.#drawPiece(piece, still);
+    for (const piece of pieces) this.#drawPiece(piece, places.get(piece.name));
     gl.uniform1f(this.#programs.watch.uniforms.opacity, 1);
     gl.depthFunc(gl.LESS);
     gl.disable(gl.BLEND);

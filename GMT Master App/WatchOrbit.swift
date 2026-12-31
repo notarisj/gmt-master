@@ -30,6 +30,8 @@ struct WatchOrbit {
         var reach: Double
         /// How far the studio is turned, in degrees.
         var light = 0.0
+        /// How much further, once the back faces this way.
+        var lightBehind = 0.0
         var zooms: ClosedRange<Double>
 
         /// The watch and its bracelet, a little to one side, so that it reads as a solid thing at first sight. From there all
@@ -38,7 +40,11 @@ struct WatchOrbit {
                                    reach: 0.036, zooms: 0.8...2.9)
         /// The case from behind, without its bracelet.
         static let movement = Stage(yaw: 196, pitch: 12, middle: [0.001, -0.002, -0.005], size: [0.062, 0.062], reach: 0.018,
-                                    light: 75, zooms: 0.7...6)
+                                    lightBehind: 75, zooms: 0.7...6)
+
+        /// The same from the front, to look through the dial.
+        static let movementFront = Stage(yaw: 20, pitch: 10, middle: movement.middle, size: movement.size, reach: movement.reach,
+                                         lightBehind: movement.lightBehind, zooms: movement.zooms)
 
         /// The layers in a row, from side to side or, where there's more room that way, from top to bottom.
         /// - Parameter spacing: how far apart they are, 1 being the usual.
@@ -60,16 +66,18 @@ struct WatchOrbit {
                          light: isWide ? 0 : 150, zooms: 0.7...6)
         }
 
-        static func of(_ view: WatchView, aspect: Double, spacing: Double) -> Stage {
+        static func of(_ view: WatchView, aspect: Double, spacing: Double, isThroughDial: Bool) -> Stage {
             switch view {
             case .outside: outside
-            case .movement: movement
+            case .movement: isThroughDial ? movementFront : movement
             case .exploded: exploded(aspect: aspect, spacing: spacing)
             }
         }
     }
 
     private var view = WatchView.outside
+    /// Whether the movement is seen through the dial.
+    var isThroughDial = false
     private var aspect = 1.0
     private var spacing = 1.0
     /// The one it comes from, the one it goes to, and how far it has gone.
@@ -82,6 +90,7 @@ struct WatchOrbit {
         stage.middle = simd_mix(from.middle, to.middle, SIMD3(repeating: part))
         stage.size = simd_mix(from.size, to.size, SIMD2(repeating: part))
         stage.light = from.light + (to.light - from.light) * part
+        stage.lightBehind = from.lightBehind + (to.lightBehind - from.lightBehind) * part
         return stage
     }
 
@@ -148,7 +157,12 @@ struct WatchOrbit {
         travel(to: (yaw, pitch, zoom, clamped(offset, zoom: zoom)), over: takesTime ? 0.25 : 0)
     }
 
-    mutating func reset(takesTime: Bool) { rest(over: takesTime ? 0.7 : 0) }
+    mutating func reset(takesTime: Bool) { show(view, over: takesTime ? 0.7 : 0) }
+
+    /// Turns the front this way, unless it already is.
+    mutating func faceFront(over duration: Double) {
+        if cos(yaw * .pi / 180) <= 0 { show(view, over: duration) }
+    }
 
     private mutating func rest(over duration: Double) {
         // The shorter way round.
@@ -160,7 +174,7 @@ struct WatchOrbit {
     mutating func show(_ view: WatchView, over duration: Double) {
         // From wherever it is on the way to the last.
         from = stage
-        to = .of(view, aspect: aspect, spacing: spacing)
+        to = .of(view, aspect: aspect, spacing: spacing, isThroughDial: isThroughDial)
         part = 0
         self.view = view
         rest(over: duration)
@@ -225,7 +239,10 @@ struct WatchOrbit {
     }
 
     /// How far the studio is turned, in degrees.
-    var light: Double { stage.light }
+    var light: Double {
+        let stage = stage
+        return stage.light + stage.lightBehind * (1 - cos(yaw * .pi / 180)) / 2
+    }
 
     private func distance(aspect: Double) -> Double {
         let size = stage.size

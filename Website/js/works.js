@@ -508,7 +508,8 @@ export class Works {
 
   // MARK: - Winding
 
-  /// The rotor hangs, and swings as the watch is turned. While it winds, the mainspring holds against it.
+  /// The rotor hangs, and swings as the watch is turned. While it winds, the mainspring holds against it, but less and less as it
+  /// slows down, so that it always comes to rest at the bottom.
   #swing(delta, view) {
     if (delta <= 0) return 0;
     const force = this.#force(delta, view);
@@ -520,7 +521,7 @@ export class Works {
       const time = delta / count;
       const angle = this.state.rotor / degrees;
       const pull = force[1] * Math.sin(angle) - force[0] * Math.cos(angle);
-      const hold = this.#isWinding ? winding : 0.02 * gravity;
+      const hold = 0.02 * gravity + (this.#isWinding ? winding * Math.min(1, Math.abs(this.#rotorSpeed) / 8) : 0);
       this.#rotorSpeed += rotorPull * pull * time;
       this.#rotorSpeed *= Math.exp(-1.5 * time);
       this.#rotorSpeed = Math.sign(this.#rotorSpeed) * Math.max(0, Math.abs(this.#rotorSpeed) - rotorPull * hold * time);

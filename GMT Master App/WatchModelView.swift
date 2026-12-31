@@ -66,6 +66,16 @@ final class WatchModelView: NSView {
         didSet { touch() }
     }
     private var shownSpacing = 1.0
+    /// How far the dial and the plate behind it can be seen through while the movement is on show, 0 to 1. That's from the front,
+    /// so the watch turns round for it.
+    var clearness = 0.0 {
+        didSet {
+            touch()
+            orbit.isThroughDial = clearness > 0
+            if clearness > 0, oldValue == 0, shownView == .movement { orbit.faceFront(over: reducesMotion ? 0 : 0.9) }
+        }
+    }
+    private var shownClearness = 0.0
     /// How far each part is from where it belongs.
     private var apart: Double { Ease.smooth(spreading) * shownSpacing }
 
@@ -304,7 +314,8 @@ final class WatchModelView: NSView {
             if heard.pawls > 0 { sounds.play(.rotor, at: time) }
             if delta > 0, let beat = works.nextBeat { sounds.play(.beat, at: time + beat) }
         }
-        return WatchInside.Look(pose: works.pose, spreading: apart, bracelet: Ease.smooth(bracelet))
+        return WatchInside.Look(pose: works.pose, spreading: apart, bracelet: Ease.smooth(bracelet),
+                                clearness: shownClearness)
     }
 
     // MARK: - What the parts are
@@ -395,6 +406,9 @@ final class WatchModelView: NSView {
         let aspect = Double(texture.width) / Double(texture.height)
         shownSpacing += (spacing - shownSpacing) * (reducesMotion ? 1 : 1 - exp(-14 * delta))
         if abs(spacing - shownSpacing) < 0.001 { shownSpacing = spacing }
+        let clear = shownView == .movement ? clearness : 0
+        shownClearness += (clear - shownClearness) * (reducesMotion ? 1 : 1 - exp(-9 * delta))
+        if abs(clear - shownClearness) < 0.002 { shownClearness = clear }
         orbit.fit(aspect: aspect, spacing: shownSpacing, takesTime: !reducesMotion)
         orbit.advance(by: delta)
         bezel.advance(by: delta)
@@ -463,6 +477,7 @@ final class WatchModelView: NSView {
     /// Back to how it was at first, bezel and crown and all.
     @objc func resetView(_ sender: Any?) {
         touch()
+        clearness = 0
         orbit.reset(takesTime: !reducesMotion)
         bezel.reset()
         spacing = 1

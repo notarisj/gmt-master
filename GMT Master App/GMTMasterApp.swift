@@ -41,6 +41,9 @@ struct GMTMasterApp: App {
                         }
                         .pickerStyle(.inline)
                         .labelsHidden()
+                        Toggle("Transparent Dial", isOn: seesThroughDial)
+                            .keyboardShortcut("d", modifiers: [.command, .shift])
+                            .disabled(delegate.windowModel.view != .movement)
                         Group {
                             Button("Move Layers Apart") { send(#selector(MainWindowController.spreadLayers)) }
                                 .keyboardShortcut("]", modifiers: [.command, .option])
@@ -107,6 +110,10 @@ struct GMTMasterApp: App {
 
     private var crown: Binding<CrownPosition> {
         Binding { delegate.windowModel.crown } set: { delegate.pullCrown(to: $0) }
+    }
+
+    private var seesThroughDial: Binding<Bool> {
+        Binding { delegate.windowModel.seesThroughDial } set: { _ in send(#selector(MainWindowController.toggleDial)) }
     }
 
     private func send(_ action: Selector) { NSApplication.shared.sendAction(action, to: nil, from: nil) }

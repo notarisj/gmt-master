@@ -215,7 +215,8 @@ struct MovementRun {
 
     // MARK: - Winding
 
-    /// The rotor hangs, and swings as the watch is turned. While it winds, the mainspring holds against it.
+    /// The rotor hangs, and swings as the watch is turned. While it winds, the mainspring holds against it, but less and less as it
+    /// slows down, so that it always comes to rest at the bottom.
     private mutating func swing(by delta: Double, view: View) -> Int {
         guard delta > 0 else { return 0 }
         let force = force(over: delta, view: view)
@@ -228,7 +229,8 @@ struct MovementRun {
             let pull = force.y * sin(angle) - force.x * cos(angle)
             rotorSpeed += Self.rotorPull * pull * time
             rotorSpeed *= exp(-1.5 * time)
-            let hold = Self.rotorPull * (isWinding ? winding : 0.02 * Self.gravity) * time
+            let resistance = isWinding ? winding * min(1, abs(rotorSpeed) / 8) : 0
+            let hold = Self.rotorPull * (0.02 * Self.gravity + resistance) * time
             rotorSpeed = abs(rotorSpeed) > hold ? rotorSpeed - (rotorSpeed < 0 ? -hold : hold) : 0
             guard rotorSpeed != 0 else { continue }
             let wound = state.wound

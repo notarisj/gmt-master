@@ -6,11 +6,14 @@ import { apart, centre, spread } from "./layers.js";
 /// What there is to look at, and from where at first. In metres:
 /// - middle: what the camera goes round. size: how much of it there is, across and up.
 /// - reach: how far off the middle someone may look. light: how far the studio is turned, in degrees.
+/// lightBehind: how much further, once the back faces this way.
 const stages = {
   /// The watch and its bracelet. From here all of it fits, whichever way it is turned.
   outside: () => ({ yaw: 24, pitch: 10, middle: [0, 0, -0.022], size: [0.085, 0.085], reach: 0.036, light: 0, zooms: [0.8, 2.9] }),
   /// The case from behind, without its bracelet.
-  movement: () => ({ yaw: 196, pitch: 12, middle: [0.001, -0.002, -0.005], size: [0.062, 0.062], reach: 0.018, light: 75, zooms: [0.7, 6] }),
+  movement: () => ({ yaw: 196, pitch: 12, middle: [0.001, -0.002, -0.005], size: [0.062, 0.062], reach: 0.018, light: 0, lightBehind: 75, zooms: [0.7, 6] }),
+  /// The same from the front, to look through the dial.
+  movementFront: () => ({ ...stages.movement(), yaw: 20, pitch: 10 }),
   /// The layers in a row, from side to side or, where there's more room that way, from top to bottom.
   /// - amount: how far apart they are, 1 being the usual.
   exploded: (aspect, amount) => {
@@ -32,6 +35,8 @@ const stages = {
 
 export class Orbit {
   #name = "outside";
+  /// Whether the movement is seen through the dial.
+  isThroughDial = false;
   #aspect = 1;
   #amount = 1;
   /// Where the camera goes round, on the way from one stage to another too.
@@ -90,13 +95,18 @@ export class Orbit {
     return offset.map((value) => clamp(value, -limit, limit));
   }
 
-  reset(takesTime) { this.#rest(takesTime ? 0.7 : 0); }
+  reset(takesTime) { this.show(this.#name, takesTime ? 0.7 : 0); }
+
+  /// Turns the front this way, unless it already is.
+  faceFront(duration) {
+    if (Math.cos((this.yaw * Math.PI) / 180) <= 0) this.show(this.#name, duration);
+  }
 
   /// Goes to look at something else.
   show(name, duration) {
     // From wherever it is on the way to the last.
     this.#from = this.#stage;
-    this.#to = stages[name](this.#aspect, this.#amount);
+    this.#to = stages[name === "movement" && this.isThroughDial ? "movementFront" : name](this.#aspect, this.#amount);
     this.#name = name;
     this.#part = 0;
     this.#rest(duration);
@@ -123,7 +133,7 @@ export class Orbit {
   get #stage() {
     const [from, to, part] = [this.#from, this.#to, this.#part];
     const mixed = (name) => from[name].map((value, i) => mix(value, to[name][i], part));
-    return { ...to, middle: mixed("middle"), size: mixed("size"), light: mix(from.light, to.light, part) };
+    return { ...to, middle: mixed("middle"), size: mixed("size"), light: mix(from.light, to.light, part), lightBehind: mix(from.lightBehind ?? 0, to.lightBehind ?? 0, part) };
   }
 
   /// Counts the whole turns away, so that the way to `yaw` is the shorter one. It looks the same.
@@ -159,7 +169,10 @@ export class Orbit {
 
   get pose() { return { yaw: this.yaw, pitch: this.pitch, roll: 0, distance: 1, target: this.#stage.middle }; }
 
-  get light() { return this.#stage.light; }
+  get light() {
+    const { light, lightBehind } = this.#stage;
+    return light + (lightBehind * (1 - Math.cos((this.yaw * Math.PI) / 180))) / 2;
+  }
 
   #distance(aspect) {
     const [across, up] = this.#stage.size;
