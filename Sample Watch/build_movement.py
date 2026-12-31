@@ -25,7 +25,8 @@ from build_watch import (circle, deform, edge, flip, finish, hole, join, lathe, 
 
 BORE = 12.6                         # the case's inside
 PLATE_R, RIM_R = 12.30, 11.85
-GAP = 0.03                          # between separate pieces that belong together
+GAP = 0.03                          # around what turns
+SEAT = 0.02                         # what is fixed to something reaches this far into it: no air shows between them
 SLACK = 0.018                       # each tooth is this much thinner at either side
 
 polar = lambda r, a: (r * math.cos(math.radians(a)), r * math.sin(math.radians(a)))
@@ -69,10 +70,10 @@ SWING = 270                         # how far the balance swings to either side,
 
 # The date's ring
 RING = (7.46, 8.30, 8.90)           # tips, roots, outside
-RING_Y = (0.735, 0.90)
+RING_Y = (0.68, 0.90)
 FINGER_R, FINGER_W, SNAP_AT = 1.74, 0.30, 0.36
 
-LIGHT = dict(circle=240, small=24, arc=2, edge=2, tooth=12, flute=10, crowntop=3, strip=2.4, lens=(6, 6), glyph=0.007)
+LIGHT = dict(circle=240, small=24, arc=2, edge=2, tooth=12, flute=10, crowntop=3, strip=2.4, lens=(6, 6), glyph=0.003)
 LEVEL = {"watch-movement": (LIGHT, dict(flank=2, round=20, big=120, top=1, tol=.006, band=3, spiral=26)),
          "watch-movement-detail": (dict(w.STANDARD, small=48), dict(flank=3, round=32, big=240, top=2, tol=.0025, band=5, spiral=52))}
 G = None
@@ -116,6 +117,9 @@ def rod(r, y0, y1, at=(0, 0), n=None, c=0.02):
 def ring(r0, r1, y0, y1, at=(0, 0), n=None, c=0.02):
     c = min(c, (r1 - r0) * .3, (y1 - y0) * .3)
     return put(lathe([(r0, y0), (r1 - c, y0), (r1, y0 + c), (r1, y1 - c), (r1 - c, y1), (r0 + c, y1), (r0, y1 - c)], 0, n or G["round"]), at)
+
+
+def collar(r0, r1, y0, y1, n=None): return extrude([circle(r1, n or G["round"]), hole(circle(r0, n or G["round"]))], y0, y1)      # a ring with plain edges, for between two others
 
 
 def profile(teeth, pitch_r, mate_r, inside=False):
@@ -291,18 +295,18 @@ def ribbon(P, wide, y0, y1):
     return join(surface(S, N, around=False, closed=True), *ends)
 
 
-def screw(at, y, r=.42, turn=0.0, tall=.20):
-    """A screw's head with a slot, standing on a face at y."""
-    y += GAP; e = edge(0, .04); n = G["round"]; slot = rounded([(-r * .78, -r * .13), (r * .78, -r * .13), (r * .78, r * .13), (-r * .78, r * .13)], 0)
+def screw(at, y, r=.42, turn=0.0, tall=.20, sink=.05):
+    """A screw's head with a slot, on a face at y. It starts that much below, as the face may be a striped one."""
+    foot, y = y - sink, y + GAP; e = edge(0, .04); n = G["round"]; slot = rounded([(-r * .78, -r * .13), (r * .78, -r * .13), (r * .78, r * .13), (-r * .78, r * .13)], 0)
     A, M = circle(r, n); c = .04; deep = y + tall * .5
-    side = lathe([(0, y), (r, y), (r, y + tall - c), (r - c, y + tall)], 0, n, closed=False)
+    side = lathe([(0, foot), (r, foot), (r, y + tall - c), (r - c, y + tall)], 0, n, closed=False)
     once = lambda q: q[np.linalg.norm(q - np.roll(q, 1, 0), axis=1) > 1e-9]; V, F = w.ears([A * (r - c) / r, once(hole(slot)[0])]); top = finish(np.column_stack([V, np.full(len(V), y + tall)]), np.tile([0, 0, 1.], (len(V), 1)), F)
     B, K = hole(slot); wall = surface(np.stack([np.column_stack([B, np.full(len(B), h)]) for h in (deep, y + tall)]), np.tile(np.column_stack([K, 0 * K[:, 0]]), (2, 1, 1)))
     V, F = w.ears([slot[0][np.linalg.norm(slot[0] - np.roll(slot[0], 1, 0), axis=1) > 1e-9]]); floor = finish(np.column_stack([V, np.full(len(V), deep)]), np.tile([0, 0, 1.], (len(V), 1)), F)
     return put(join(side, top, wall, floor), at, turn)
 
 
-def jewel(at, y1, r=.46, pin=.11):
+def jewel(at, y1, r=.50, pin=.11):
     """A ruby bearing, a little below the face of the bridge at y1, with an oil sink."""
     y1 -= .02; return put(lathe([(pin + GAP, y1 - .32), (r, y1 - .32), (r, y1 - .03), (r - .03, y1), (.27, y1), (pin + GAP, y1 - .12)], 0, G["round"]), at)
 
@@ -330,73 +334,73 @@ def parts():
     # --- the barrel, its spring, and what winds it
     rb, rc = pair(BARREL_T, CENTRE_P, 5.6)
     drum = lathe([(.5, 2.76), (4.45, 2.76), (4.45, 3.30), (4.52, 3.30), (4.52, 4.10), (4.30, 4.10), (4.30, 2.98), (.5, 2.98)], 0, G["big"])
-    teeth = extrude([gear_outline(BARREL_T, rb, rc), hole(circle(4.45 + GAP, G["big"]))], 2.80, 3.22, bevel(.03))
+    teeth = extrude([gear_outline(BARREL_T, rb, rc), hole(circle(4.45 - SEAT, G["big"]))], 2.80, 3.22, bevel(.03))
     add("Barrel", BARREL, "Brass", drum, teeth, turn=P["barrel"])
-    lid = extrude([circle(4.52, G["big"]), hole(circle(.55, G["round"]))] + windows(1.25, 3.95, 5, .55, .25), 4.13, 4.27, bevel(.03))
+    lid = extrude([circle(4.50, G["big"]), hole(circle(.55, G["round"]))] + windows(1.25, 3.95, 5, .55, .25), 4.07, 4.27, bevel(.03))
     add("Barrel", BARREL, "Steel_Brushed", lid)
     u = np.linspace(0, 1, 18 * G["spiral"]); a = -u * 2 * math.pi * main.file; r = main.r(u, main.file)              # half wound. It tightens as its inner end goes on anticlockwise
     add("Mainspring", BARREL, "Steel_Blued", ribbon(np.column_stack([r * np.cos(a), r * np.sin(a)]), main.THICK, 3.05, 4.02))
-    a = np.linspace(-1.3, .35, G["round"] * 2) - 2 * math.pi * main.file; add("Barrel", BARREL, "Steel_Brushed", ribbon(4.245 * np.column_stack([np.cos(a), np.sin(a)]), .05, 3.05, 4.02))       # the bridle: it slips round the wall when the spring is full
+    a = np.linspace(-1.3, .35, G["round"] * 2) - 2 * math.pi * main.file; add("Barrel", BARREL, "Steel_Brushed", ribbon(4.24 * np.column_stack([np.cos(a), np.sin(a)]), .14, 3.04, 4.03))       # the bridle: it slips round the wall when the spring is full
     r1, r2 = pair(RATCHET_T, CROWN_T, 6.2)
-    add("RatchetWheel", BARREL, "Steel_Polished", rod(.45, 2.68, 6.55), rod(.30, 1.95, 2.65), gear(RATCHET_T, r1, r2, 6.58, 6.80, .45, 6, 1.15, turn=P["ratchet"]))
+    add("RatchetWheel", BARREL, "Steel_Polished", rod(.45, 2.68, 6.62), rod(.49, 3.02, 4.05), rod(.30, 1.95, 2.72), gear(RATCHET_T, r1, r2, 6.58, 6.80, .45 - SEAT, 6, 1.15, turn=P["ratchet"]))
     add("RatchetWheel", BARREL, "Steel_Blued", screw((0, 0), 6.80, .85, 35, .18))
     add("CrownWheel", CROWN_WHEEL, "Steel_Polished", gear(CROWN_T, r2, r1, 6.58, 6.80, .45, turn=P["crown"])); add("CrownWheel", CROWN_WHEEL, "Steel_Blued", screw((0, 0), 6.80, .70, -20, .16))
     # --- the train
     ct, tp = pair(CENTRE_T, THIRD_P, 4.5); tt, sp = pair(THIRD_T, SECONDS_P, 4.5); st, ep = pair(SECONDS_T, ESCAPE_P, 4.4)
     tube = lambda r0, r1, y0, y1: ring(r0, r1, y0, y1, c=.01)
-    add("CentreWheel", CENTRE, "Steel_Polished", gear(CENTRE_P, rc, rb, 2.76, 3.26, .36 + GAP), tube(.20, .36, 1.42, 4.72), tube(.20, .27, .60, 1.39))
-    add("CentreWheel", CENTRE, "Brass", gear(CENTRE_T, ct, tp, 4.50, 4.66, .36 + GAP, 5, .75))
-    add("ThirdWheel", THIRD, "Steel_Polished", gear(THIRD_P, tp, ct, 4.44, 4.72, .12 + GAP, turn=P["third_p"]), rod(.12, 2.64, 5.62), rod(.09, 5.65, 6.30), rod(.08, 2.02, 2.61))
-    add("ThirdWheel", THIRD, "Brass", gear(THIRD_T, tt, sp, 4.86, 5.02, .12 + GAP, 5, .62))
-    add("SecondsWheel", CENTRE, "Steel_Polished", gear(SECONDS_P, sp, tt, 4.80, 5.08, .13 + GAP, turn=P["seconds_p"]), rod(.13, .56, 5.62), rod(.09, 5.65, 6.30))
-    add("SecondsWheel", CENTRE, "Brass", gear(SECONDS_T, st, ep, 5.16, 5.32, .13 + GAP, 5, .62))
+    add("CentreWheel", CENTRE, "Steel_Polished", gear(CENTRE_P, rc, rb, 2.76, 3.26, .36 - SEAT), tube(.20, .36, 1.42, 4.72), tube(.20, .27, .60, 1.45))
+    add("CentreWheel", CENTRE, "Brass", gear(CENTRE_T, ct, tp, 4.50, 4.66, .36 - SEAT, 5, .75))
+    add("ThirdWheel", THIRD, "Steel_Polished", gear(THIRD_P, tp, ct, 4.44, 4.72, .12 - SEAT, turn=P["third_p"]), rod(.12, 2.64, 5.62), rod(.09, 5.58, 6.30), rod(.08, 2.02, 2.68))
+    add("ThirdWheel", THIRD, "Brass", gear(THIRD_T, tt, sp, 4.86, 5.02, .12 - SEAT, 5, .62))
+    add("SecondsWheel", CENTRE, "Steel_Polished", gear(SECONDS_P, sp, tt, 4.80, 5.08, .13 - SEAT, turn=P["seconds_p"]), rod(.13, .56, 5.62), rod(.09, 5.58, 6.30))
+    add("SecondsWheel", CENTRE, "Brass", gear(SECONDS_T, st, ep, 5.16, 5.32, .13 - SEAT, 5, .62))
     # --- the escapement
     start, table = esc.beat(61); frame = AXIS - 90
-    A, M = facets(esc.wheel()); add("EscapeWheel", ESCAPE, "Steel_Polished", put(extrude([(A, M), hole(circle(.11 + GAP, G["round"]))] + windows(.45, 1.40, 4, .20, .10), 3.90, 4.05, bevel(.012)), turn=start + frame),
-        put(gear(ESCAPE_P, ep, st, 5.10, 5.37, .11 + GAP), turn=P["escape_p"]), rod(.11, 2.64, 5.62), rod(.08, 5.65, 6.30), rod(.07, 2.02, 2.61))
+    A, M = facets(esc.wheel()); add("EscapeWheel", ESCAPE, "Steel_Polished", put(extrude([(A, M), hole(circle(.11 - SEAT, G["round"]))] + windows(.45, 1.40, 4, .20, .10), 3.90, 4.05, bevel(.012)), turn=start + frame),
+        put(gear(ESCAPE_P, ep, st, 5.10, 5.37, .11 - SEAT), turn=P["escape_p"]), rod(.11, 2.64, 5.62), rod(.08, 5.58, 6.30), rod(.07, 2.02, 2.68))
     q = esc.SWING; c = np.array([0, esc.PIVOT]); up = lambda x, z: (x, z - esc.PIVOT)
     S = [s - c for s in esc.stones()]; ends = [s[2:].mean(0) for s in S]
     slot = esc.PIN + .03; bal = esc.ARM
     horn = [both(disc(esc.rot((0, bal), sg * q), esc.PIN_R + esc.PIN + .03), box(0, 9, -9, 9) if sg > 0 else box(-9, 0, -9, 9)) for sg in (1, -1)]      # the pin's way out, over the horn that it leaves by
     fork = without(soft(.25, bar((0, 1.7), (0, 2.55), .13, .30), both(disc((0, 2.62), .40), box(-9, 9, 2.3, 9))), box(-slot, slot, bal - esc.PIN_R - esc.PIN - .05, 9), *horn)
     body = lambda p: np.minimum(soft(.30, disc((0, 0), .34), bar((0, 0), (0, 1.9), .16, .13), bar((0, 0), ends[0], .15), bar((0, 0), ends[1], .15))(p), fork(p))
-    add("Lever", LEVER, "Steel_Polished", put(cut(body, (-1.9, 1.9, -1.2, 3.2), 4.11, 4.24, [((0, 0), .09 + GAP)], .03, bevel(.012), tol=.004), turn=frame - q), rod(.09, 2.64, 4.90 - .24), rod(.065, 2.02, 2.61), put(cut(bar((0, 1.86), (0, GUARD), .10, .045), (-.4, .4, 1.5, 3.0), 3.90, 4.02, (), .03, bevel(.01), tol=.003), turn=frame - q))
-    add("Lever", LEVER, "Ruby", *[put(extrude([facets(s[::-1])], 3.86, 4.08, bevel(.015)), turn=frame - q) for s in S])
+    add("Lever", LEVER, "Steel_Polished", put(cut(body, (-1.9, 1.9, -1.2, 3.2), 4.11, 4.24, [((0, 0), .09 - SEAT)], .03, bevel(.012), tol=.004), turn=frame - q), rod(.09, 2.64, 4.90 - .24), rod(.065, 2.02, 2.68), put(rod(.08, 3.99, 4.14, (0, 1.96), 12), turn=frame - q), put(cut(bar((0, 1.86), (0, GUARD), .10, .045), (-.4, .4, 1.5, 3.0), 3.90, 4.02, (), .03, bevel(.01), tol=.003), turn=frame - q))
+    add("Lever", LEVER, "Ruby", *[put(extrude([facets(s[::-1])], 3.86, 4.13, bevel(.015)), turn=frame - q) for s in S])
     # --- the balance: its angle is 0 when the pin points at the lever
     b = SWING; bt = frame + b; n = G["big"]
-    wheel = extrude([circle(3.40, n), hole(circle(.13 + GAP, G["round"]))] + windows(.55, 2.98, 3, .42, .22, 90), 4.92, 5.28, bevel(.05), bevel(.05))
-    add("Balance", BALANCE, "Brass", put(wheel, turn=bt), *[put(rod(.15, 5.28 + GAP, 5.41, (3.19, 0), 12), turn=bt + 45 * k + 22.5) for k in range(8)])
+    wheel = extrude([circle(3.40, n), hole(circle(.13 - SEAT, G["round"]))] + windows(.55, 2.98, 3, .42, .22, 90), 4.92, 5.28, bevel(.05), bevel(.05))
+    add("Balance", BALANCE, "Brass", put(wheel, turn=bt), *[put(rod(.15, 5.28 - 2 * SEAT, 5.41, (3.19, 0), 12), turn=bt + 45 * k + 22.5) for k in range(8)])
     pin = [(-.09, -.6 - .02), (-.045, -.6 - .09), (.045, -.6 - .09), (.09, -.6 - .02), (.06, -.6 + .08), (-.06, -.6 + .08)]
-    add("Balance", BALANCE, "Steel_Polished", rod(.13, 2.64, 5.90), rod(.085, 5.93, 6.50), rod(.07, 2.02, 2.61), put(extrude([l for l in contour(without(disc((0, 0), SAFE_R), disc((0, -SAFE_R - .10), .235)), (-.6, .6, -.6, .6), .03, .003)] + [hole(circle(.13 + GAP, G["round"]))], 3.90, 4.02, bevel(.015)), turn=bt), put(extrude([circle(.80, G["round"]), hole(circle(.13 + GAP, G["round"]))], 4.30, 4.44, bevel(.03), bevel(.03)), turn=bt))
-    add("Balance", BALANCE, "Ruby", put(extrude([rounded(pin, .02, 2)], 4.05, 4.27), turn=bt))
+    add("Balance", BALANCE, "Steel_Polished", rod(.13, 2.64, 5.90), rod(.085, 5.86, 6.50), rod(.07, 2.02, 2.68), put(extrude([l for l in contour(without(disc((0, 0), SAFE_R), disc((0, -SAFE_R - .10), .235)), (-.6, .6, -.6, .6), .03, .003)] + [hole(circle(.13 - SEAT, G["round"]))], 3.90, 4.02, bevel(.015)), turn=bt), put(extrude([circle(.80, G["round"]), hole(circle(.13 - SEAT, G["round"]))], 4.30, 4.44, bevel(.03), bevel(.03)), turn=bt))
+    add("Balance", BALANCE, "Ruby", put(extrude([rounded(pin, .02, 2)], 4.05, 4.33), turn=bt))
     n0 = hair.TURNS + SWING / 360; u = np.linspace(0, 1, int(hair.TURNS * G["spiral"]) * 2); a = np.radians(HAIR_END) - 2 * math.pi * n0 * (1 - u); r = hair.r(u, n0)         # drawn at the end of a swing, wound up by it
     add("Hairspring", BALANCE, "Steel_Blued", ribbon(np.column_stack([r * np.cos(a), r * np.sin(a)]), .035, 5.52, 5.66))
-    add("Balance", BALANCE, "Brass", ring(.13 + GAP, .285, 5.48, 5.70))
+    add("Balance", BALANCE, "Brass", ring(.13 - SEAT, ky.Hair.R0 - .005, 5.48, 5.70))
     # --- behind the dial: hours, 24 hours and the date
     cn, mt = pair(CANNON, MINUTE_T, 3.0); mp, ht = pair(MINUTE_P, HOUR_T, 3.0); gp, gt = pair(GMT_P, GMT_T, 3.0)
-    add("CannonPinion", CENTRE, "Steel_Polished", simple(gear, CANNON, cn, mt, 1.18, 1.38, .30), tube(.30, .36, .56, 1.15))
-    add("GmtWheel", CENTRE, "Brass", simple(gear, GMT_T, gt, gp, .97, 1.11, .50 + GAP, 4, .85, turn=P["gmt"])); add("GmtWheel", CENTRE, "Steel_Polished", tube(.36 + GAP, .50, .56, 1.14))
-    add("HourWheel", CENTRE, "Brass", simple(gear, HOUR_T, ht, mp, .76, .91, .66 + GAP, 4, 1.0, turn=P["hour"])); add("HourWheel", CENTRE, "Steel_Polished", tube(.50 + GAP, .66, .56, .94))
-    add("MinuteWheel", MINUTE, "Brass", simple(gear, MINUTE_T, mt, cn, 1.18, 1.32, .14 + GAP, 4, .62, turn=P["minute"]))
-    add("MinuteWheel", MINUTE, "Steel_Polished", simple(gear, MINUTE_P, mp, ht, .75, .92, .14 + GAP), simple(gear, GMT_P, gp, gt, .96, 1.12, .14 + GAP), rod(.14, .75, 1.42))
-    add("DateDriver", DATE, "Brass", simple(gear, DATE_T, gt, gp, .97, 1.11, .16 + GAP, 4, .55, turn=P["date"])); add("DateDriver", DATE, "Steel_Polished", rod(.16, .74, 1.42))
+    add("CannonPinion", CENTRE, "Steel_Polished", simple(gear, CANNON, cn, mt, 1.18, 1.38, .30), tube(.30, .36, .56, 1.21))
+    add("GmtWheel", CENTRE, "Brass", simple(gear, GMT_T, gt, gp, .97, 1.11, .50 - SEAT, 4, .85, turn=P["gmt"])); add("GmtWheel", CENTRE, "Steel_Polished", tube(.36 + GAP, .50, .56, 1.14))
+    add("HourWheel", CENTRE, "Brass", simple(gear, HOUR_T, ht, mp, .76, .91, .66 - SEAT, 4, 1.0, turn=P["hour"])); add("HourWheel", CENTRE, "Steel_Polished", tube(.50 + GAP, .66, .56, .94))
+    add("MinuteWheel", MINUTE, "Brass", simple(gear, MINUTE_T, mt, cn, 1.18, 1.32, .14 - SEAT, 4, .62, turn=P["minute"]))
+    add("MinuteWheel", MINUTE, "Steel_Polished", simple(gear, MINUTE_P, mp, ht, .75, .92, .14 - SEAT), simple(gear, GMT_P, gp, gt, .96, 1.12, .14 - SEAT), rod(.14, .74, 1.42))
+    add("DateDriver", DATE, "Brass", simple(gear, DATE_T, gt, gp, .97, 1.11, .16 - SEAT, 4, .55, turn=P["date"])); add("DateDriver", DATE, "Steel_Polished", rod(.16, .73, 1.42))
     tooth, finger, nose, follow = date_works(); DATE_SHIFT[0] = follow["shift"]
-    add("DateDriver", DATE, "Steel_Blued", extrude([finger, hole(circle(.16 + GAP, G["round"]))], .74, .90, bevel(.02)))
+    add("DateDriver", DATE, "Steel_Blued", extrude([finger, hole(circle(.16 - SEAT, G["round"]))], .74, .90, bevel(.02)))
     add("DateJumper", follow["pivot"], "Steel_Polished", extrude([nose, hole(circle(.15, G["round"]))], .74, .90, bevel(.02)))
     add("DateWheelTeeth", CENTRE, "Steel_Polished", extrude([circle(RING[2], G["big"]), hole(tooth)], *RING_Y, bevel(.02)))
     # --- winding by the wearer's arm
     rr, r1i = pair(ROTOR_T, REVERSER_T, 3.2); rp, rt = pair(REVERSER_P, REDUCTION_T, 2.5); kp = 4.7 * REDUCTION_P / (REDUCTION_P + RATCHET_T)
     for i, at in ((1, REVERSER_1), (2, REVERSER_2)):
-        add(f"Reverser{i}Pinion", at, "Steel_Polished", gear(REVERSER_P, rp, rt, 6.90, 7.19, .10 + GAP, turn=P[f"rev{i}_p"]), rod(.10, 6.48, 7.93)); add(f"Reverser{i}Pinion", at, "Ruby", ring(.10 + GAP, .30, 7.625, 7.78))
-    add("ReductionWheel", REDUCTION, "Brass", gear(REDUCTION_T, rt, rp, 6.94, 7.10, .12 + GAP, 4, .60)); add("ReductionWheel", REDUCTION, "Steel_Polished", gear(REDUCTION_P, kp, 4.2, 6.55, 6.84, .12 + GAP), rod(.12, 6.42, 7.44))
+        add(f"Reverser{i}Pinion", at, "Steel_Polished", gear(REVERSER_P, rp, rt, 6.90, 7.19, .10 - SEAT, turn=P[f"rev{i}_p"]), rod(.10, 6.48, 7.93)); add(f"Reverser{i}Pinion", at, "Ruby", ring(.09 - SEAT, .30, 7.56, 7.78))
+    add("ReductionWheel", REDUCTION, "Brass", gear(REDUCTION_T, rt, rp, 6.94, 7.10, .12 - SEAT, 4, .60)); add("ReductionWheel", REDUCTION, "Steel_Polished", gear(REDUCTION_P, kp, 4.2, 6.55, 6.84, .12 - SEAT), rod(.12, 6.42, 7.44))
     e = (-12.4, 12.4, -12.4, 12.4); half = lambda p: p[..., 1] - .0
-    plate = both(disc((0, 0), 12.15), lambda p: np.minimum(half(p), disc((0, 0), 2.1)(p)))
+    plate = both(disc((0, 0), 12.12), lambda p: np.minimum(half(p), disc((0, 0), 2.1)(p)))
     opening = lambda a0, a1: both(disc((0, 0), 8.6), lambda p: 3.1 - np.hypot(p[..., 0], p[..., 1]), lambda p: np.maximum(sector(p, a0), -sector(p, a1)))
     rotor = without(plate, *[opening(a, a + 37) for a in (-173.6, -130.2, -86.8, -43.4)])
     add("Rotor", CENTRE, "Steel_Brushed", cut(rotor, e, 7.98, 8.20, [((0, 0), 1.44)], .08))
     rim = both(disc((0, 0), 12.15), lambda p: 9.62 - np.hypot(p[..., 0], p[..., 1]), lambda p: p[..., 1] + .35)
-    add("Rotor", CENTRE, "Brass", cut(rim, e, 8.23, 8.88, (), .08, edge(0, .10), None), cut(rim, e, 7.45, 7.95, (), .08, None, edge(0, .05)))
-    add("Rotor", CENTRE, "Steel_Polished", gear(ROTOR_T, rr, r1i, 7.62, 7.80, .72), ring(1.12, 1.42, 7.86, 8.34))
+    add("Rotor", CENTRE, "Brass", cut(rim, e, 8.17, 8.88, (), .08, edge(0, .10), None), cut(rim, e, 7.45, 8.01, (), .08, None, edge(0, .05)))
+    add("Rotor", CENTRE, "Steel_Polished", gear(ROTOR_T, rr, r1i, 7.62, 7.84, .72), collar(.84, 1.24, 7.815, 7.94), ring(1.107, 1.46, 7.915, 8.34))
     add("Rotor", CENTRE, "Steel_Blued", *[screw(polar(10.9, a), 8.88, .38, a, .10) for a in (-150, -90, -30)])
     ky.build(sys.modules[__name__], add); return out, P, dict(start=start, beat=table, date=follow)
 
@@ -477,49 +481,50 @@ def fixed():
     out = {}; add = lambda m, *x: out.setdefault(now, {}).setdefault(m, []).extend(x); now = "MainPlate"; e = (-12.4, 12.4, -12.4, 12.4); rimmed = disc((0, 0), 12.25)
     # two layers: the lower one is open where the rocker swings, the upper one holds the lower jewels
     f = ky.shapes(sys.modules[__name__]); feet = [(THIRD, .08), (ESCAPE, .07), (LEVER, .065), (BALANCE, .07)]
-    add("Steel_Brushed", cut(without(disc((0, 0), PLATE_R), f["pocket"]), e, 1.46, 1.88, [((0, 0), .62)], .10), cut(without(disc((0, 0), PLATE_R), ky.swept(np.array([ky.cw(ky.PIN_Q, ky.lever(p), ky.LEVER_P) for p in ky.STAGES]), ky.PIN_R + .08)), e, 1.91, 2.58, [((0, 0), .62), (BARREL, .33), (ky.S, .19)] + [(a, .48) for a, _ in feet], .10))
-    for a, r in feet: add("Ruby", put(lathe([(r + GAP, 2.24), (.45, 2.24), (.45, 2.53), (.42, 2.56), (.27, 2.56), (r + GAP, 2.45)], 0, G["round"]), a))
+    add("Steel_Brushed", cut(without(disc((0, 0), PLATE_R), f["pocket"]), e, 1.46, 1.88, [((0, 0), .62)], .10), cut(without(disc((0, 0), PLATE_R), ky.swept(np.array([ky.cw(ky.PIN_Q, ky.lever(p), ky.LEVER_P) for p in ky.STAGES]), ky.PIN_R + .08)), e, 1.86, 2.58, [((0, 0), .62), (BARREL, .33), (ky.S, .19)] + [(a, .48) for a, _ in feet], .10))
+    for a, r in feet: add("Ruby", put(lathe([(r + GAP, 2.24), (.50, 2.24), (.50, 2.53), (.47, 2.56), (.27, 2.56), (r + GAP, 2.45)], 0, G["round"]), a))
     for g, l in STILL_EXTRA.items():
         now = g
         for mat, m in l: add(mat, m)
     now = "MainPlate"
-    add("Steel_Brushed", ring(RIM_R, PLATE_R, 2.61, 5.44, n=G["big"]))
+    add("Steel_Brushed", ring(RIM_R, PLATE_R, 2.55, 5.44, n=G["big"]))
     stem = lambda p: np.minimum(bar((10.1, 0), (13, 0), 1.12)(p), box(8.52, 13, -2.2, 2.2)(p)); click = tuple(f["click"]["pivot"]); reach = disc(BALANCE, 3.75); names = {}
+    feet = lambda f, *at: [cut(both(f, lambda p: RIM_R + .03 - np.hypot(p[..., 0], p[..., 1]), disc(polar(12.1, a), 2.4)), e, 5.42, 5.56, (), .06, edge(), edge()) for a in at]      # what a bridge stands on, along the plate's rim
     # the barrel's bridge
     now = "BarrelBridge"
-    f = both(without(soft(1.2, disc(BARREL, 3.4), bar(BARREL, polar(11.6, 30), 1.9), bar(BARREL, polar(11.6, 78), 1.9), bar(BARREL, CROWN_WHEEL, 1.2), bar(BARREL, click, 1.7, .9), bar(CROWN_WHEEL, ky.S, 1.0, .9)), stem, disc((0, 0), 2.62), bar(polar(2, 135), polar(13, 110), 2.4)), rimmed)
-    add("Steel_Brushed", bridge(f, e, 5.52, TOP, [(BARREL, .45 + GAP), (ky.S, .33)]))
-    add("Ruby", put(lathe([(.09 + GAP, TOP - .34), (.30, TOP - .34), (.30, TOP - .05), (.27, TOP - .02), (.20, TOP - .02), (.09 + GAP, TOP - .12)], 0, G["round"]), ky.S)); add("Steel_Polished", rod(.42, TOP + GAP, 6.79, CROWN_WHEEL))
-    add("Steel_Polished", rod(.12, TOP + GAP, 6.79, click)); add("Steel_Blued", screw(click, 6.82, .30, 15, .10))
+    f = both(without(soft(1.2, disc(BARREL, 3.4), bar(BARREL, polar(11.6, 30), 1.9), bar(BARREL, polar(11.6, 78), 1.9), bar(BARREL, CROWN_WHEEL, 1.2), bar(BARREL, click, 1.7, .9), bar(click, f["click"]["root"], .7, .4), bar(CROWN_WHEEL, ky.S, 1.0, .9)), stem, disc((0, 0), 2.62), bar(polar(2, 135), polar(13, 110), 2.4)), rimmed)
+    add("Steel_Brushed", bridge(f, e, 5.52, TOP, [(BARREL, .45 + GAP), (ky.S, .33)]), *feet(f, 30, 78))
+    add("Ruby", put(lathe([(.09 + GAP, TOP - .34), (.35, TOP - .34), (.35, TOP - .05), (.32, TOP - .02), (.20, TOP - .02), (.09 + GAP, TOP - .12)], 0, G["round"]), ky.S)); add("Steel_Polished", rod(.42, TOP - .05, 6.72, CROWN_WHEEL))
+    add("Steel_Polished", rod(.12, TOP - .05, 6.88, click)); add("Steel_Blued", screw(click, 6.82, .30, 15, .10, -GAP))
     # the train's bridge: the middle, the third wheel and the escape wheel
     now = "TrainBridge"
     f = both(without(soft(1.0, disc((0, 0), 1.55), bar((0, 0), THIRD, 1.25), bar(THIRD, polar(11.6, 292), 1.3, 1.7), bar((0, 0), ESCAPE, 1.25), bar(ESCAPE, polar(11.6, 150), 1.2, 1.7)), reach, stem), rimmed)
-    add("Steel_Brushed", bridge(f, e, 5.52, TOP, [((0, 0), .48), (THIRD, .48), (ESCAPE, .48)]))
+    add("Steel_Brushed", bridge(f, e, 5.52, TOP, [((0, 0), .48), (THIRD, .48), (ESCAPE, .48)]), *feet(f, 292, 150))
     for at in ((0, 0), THIRD, ESCAPE): add("Ruby", jewel(at, TOP, pin=.09 if at != ESCAPE else .08))
     # the balance's cock, on a pillar at the rim
     now = "BalanceCock"
     foot = polar(11.35, toward(CENTRE, BALANCE) + 13); f = both(soft(.9, disc(BALANCE, .95), bar(BALANCE, foot, .75, 1.15)), rimmed)
     add("Steel_Brushed", bridge(f, e, 5.98, 6.55, [(BALANCE, .48)])); add("Ruby", jewel(BALANCE, 6.55, pin=.085))
-    add("Steel_Brushed", cut(both(disc(foot, 1.0), rimmed), e, 5.47, 5.95))
+    add("Steel_Brushed", cut(both(disc(foot, 1.0), rimmed), e, 5.47, 6.02), cut(both(disc(foot, 1.0), rimmed, lambda p: RIM_R + .03 - np.hypot(p[..., 0], p[..., 1])), e, 5.42, 5.51, (), .06, edge(), edge()))
     # the stud that holds the hairspring's outer end, the regulator with its two pins round the last coil, and the shock setting
-    s, i, z = (tuple(np.array(BALANCE) + polar(r, a)) for r, a in ((2.32, HAIR_END + 1.5), (2.13, HAIR_END - 38), (2.95, HAIR_END - 42))); ring_ = lambda r0, r1: both(disc(BALANCE, r1), lambda p: r0 - np.hypot(p[..., 0] - BALANCE[0], p[..., 1] - BALANCE[1]))
-    add("Steel_Polished", cut(soft(.12, ring_(.98, 1.20), both(bar(BALANCE, s, .16), lambda p: 1.0 - np.hypot(p[..., 0] - BALANCE[0], p[..., 1] - BALANCE[1]))), e, 6.58, 6.70, (), .04, bevel(.02)), rod(.11, 5.50, 6.55, s))
-    add("Steel_Polished", cut(soft(.12, ring_(.68, .94), both(bar(BALANCE, z, .20, .07), lambda p: .8 - np.hypot(p[..., 0] - BALANCE[0], p[..., 1] - BALANCE[1]))), e, 6.73, 6.84, (), .04, bevel(.02)))
-    for k in (-1, 1): add("Steel_Polished", rod(.025, 5.48, 6.70, tuple(np.array(BALANCE) + polar(2.13 + k * .078, HAIR_END - 41)), 8))
-    add("Brass", ring(.50, .64, 6.58, 6.72, BALANCE)); add("Ruby", rod(.42, 6.56, 6.66, BALANCE, c=.03)); a = np.radians(np.linspace(35, 325, G["round"] * 2)); q = np.column_stack([.52 * np.cos(a), .52 * np.sin(a)])
-    lyre = np.vstack([[(.12, .10)], q * [1, 1], [(.12, -.10)]]); add("Steel_Blued", put(cut(lambda p: np.minimum(ky.swept(lyre[::2], .045)(p), 9), (-.7, .7, -.7, .7), 6.75, 6.79, (), .03, None, None, .004), BALANCE, HAIR_END))
+    s, i, z = (tuple(np.array(BALANCE) + polar(r, a)) for r, a in ((ky.Hair.R1 + .11, HAIR_END + 1.5), (2.13, HAIR_END - 38), (2.95, HAIR_END - 42))); ring_ = lambda r0, r1: both(disc(BALANCE, r1), lambda p: r0 - np.hypot(p[..., 0] - BALANCE[0], p[..., 1] - BALANCE[1]))
+    add("Steel_Polished", cut(soft(.12, ring_(.98, 1.20), both(bar(BALANCE, s, .16), lambda p: 1.0 - np.hypot(p[..., 0] - BALANCE[0], p[..., 1] - BALANCE[1]))), e, 6.50, 6.70, (), .04, bevel(.02)), rod(.11, 5.50, 6.62, s))
+    add("Steel_Polished", cut(soft(.12, ring_(.68, .94), both(bar(BALANCE, z, .20, .07), lambda p: .8 - np.hypot(p[..., 0] - BALANCE[0], p[..., 1] - BALANCE[1]))), e, 6.67, 6.84, (), .04, bevel(.02)))
+    for k in (-1, 1): add("Steel_Polished", rod(.025, 5.48, 6.76, tuple(np.array(BALANCE) + polar(2.13 + k * .078, HAIR_END - 41)), 8))
+    add("Brass", ring(.50, .70, 6.50, 6.76, BALANCE)); add("Ruby", rod(.52, 6.525, 6.66, BALANCE, c=.03)); a = np.radians(np.linspace(35, 325, G["round"] * 2)); q = np.column_stack([.52 * np.cos(a), .52 * np.sin(a)])
+    lyre = np.vstack([[(.12, .10)], q * [1, 1], [(.12, -.10)]]); add("Steel_Blued", put(cut(lambda p: np.minimum(ky.swept(lyre[::2], .045)(p), 9), (-.7, .7, -.7, .7), 6.735, 6.79, (), .03, None, None, .004), BALANCE, HAIR_END))
     # the lever's cock on two pillars, and the pins it rests against
     now = "LeverCock"
     ends = [along(esc.PIVOT + .55, 1.55), along(esc.PIVOT + .55, -1.55)]
-    add("Steel_Brushed", cut(soft(.4, disc(LEVER, .45), bar(LEVER, ends[0], .30), bar(LEVER, ends[1], .30)), e, 4.40, 4.66, [(LEVER, .33)], .05), *[rod(.30, 2.61, 4.37, p) for p in ends]); add("Ruby", put(lathe([(.12, 4.42), (.30, 4.42), (.30, 4.62), (.22, 4.64), (.12, 4.56)], 0, G["round"]), LEVER))
-    for s in (1, -1): add("Steel_Polished", rod(.09, 2.61, 4.30, along(esc.PIVOT + 1.55, s * (1.55 * math.sin(math.radians(esc.SWING)) + .148 + .09 + .035))))
+    add("Steel_Brushed", cut(soft(.4, disc(LEVER, .45), bar(LEVER, ends[0], .30), bar(LEVER, ends[1], .30)), e, 4.40, 4.66, [(LEVER, .33)], .05), *[rod(.30, 2.55, 4.43, p) for p in ends]); add("Ruby", put(lathe([(.12, 4.42), (.35, 4.42), (.35, 4.62), (.27, 4.64), (.12, 4.56)], 0, G["round"]), LEVER))
+    for s in (1, -1): out["MainPlate"]["Steel_Polished"].append(rod(.09, 2.55, 4.30, along(esc.PIVOT + 1.55, s * (1.55 * math.sin(math.radians(esc.SWING)) + .148 + .09 + .035))))
     # the winding's bridge, on three pillars, with the rotor's post
     now = "WindingBridge"
     legs = [polar(8.95, 153), polar(2.9, 280), (1.40, 8.85)]
     f = without(soft(.8, disc((0, 0), 1.25), bar((0, 0), REVERSER_1, .62), bar(REVERSER_1, REDUCTION, .55), bar(REDUCTION, REVERSER_2, .55), bar(REVERSER_2, legs[2], .55), bar((0, 0), legs[1], .55), bar(REVERSER_1, legs[0], .58)), disc((40, 40), 1))
-    add("Steel_Brushed", cut(f, e, 7.24, 7.50, [(REVERSER_1, .10 + GAP), (REVERSER_2, .10 + GAP), (REDUCTION, .33)], .06, edge(0, .05))); add("Ruby", put(lathe([(.15, 7.28), (.30, 7.28), (.30, 7.45), (.15, 7.45)], 0, G["round"]), REDUCTION))
-    add("Steel_Brushed", *[rod(.38, TOP + GAP, 7.21, p) for p in legs]); add("Steel_Blued", *[screw(p, 7.50, .36, 30 + 50 * i, .10) for i, p in enumerate(legs)])
-    add("Steel_Polished", rod(.60, 7.53, 8.40), ring(.66, .90, 7.96, 8.34)); add("Steel_Blued", screw((0, 0), 8.42, .80, 12, .20))
+    add("Steel_Brushed", cut(f, e, 7.24, 7.50, [(REVERSER_1, .10 + GAP), (REVERSER_2, .10 + GAP), (REDUCTION, .33)], .06, edge(0, .05))); add("Ruby", put(lathe([(.15, 7.28), (.35, 7.28), (.35, 7.46), (.15, 7.46)], 0, G["round"]), REDUCTION))
+    add("Steel_Brushed", *[rod(.38, TOP - .05, 7.28, p) for p in legs]); add("Steel_Blued", *[screw(p, 7.50, .36, 30 + 50 * i, .10) for i, p in enumerate(legs)])
+    add("Steel_Polished", rod(.60, 7.46, 8.40), ring(.58, .955, 7.96, 8.34)); add("Steel_Blued", screw((0, 0), 8.42, .80, 12, .20, .06))
     add("Steel_Polished", *[ball(.075, polar(1.0, k * 360 / 9), 8.15) for k in range(9)])
     # screws
     for a, r, t in ((30, 10.9, 10), (78, 10.9, 70), (292, 10.8, 40), (150, 10.8, -35)):
@@ -536,7 +541,7 @@ def outside():
     hands, bezel, date, dial, crystal, case, *rest = [t for t in w.watch(w.Q)[1]]
     back = lathe([(12.52, w.BACK[0] + .14), (12.60, w.BACK[0]), (w.BACK_R - 2.6, w.BACK[0]), (w.BACK_R - 2.6, w.BACK[0] + .2), (w.BACK_R - .5, w.BACK[0] + .2), (w.BACK_R, w.BACK[0] + .7), (w.BACK_R, w.BACK[1]), (12.52, w.BACK[1])],
                  [0, 0, .1, .05, .1, .1, 0, 0], max(120, w.Q["circle"] // 2))
-    glass = lathe([(0, -10.22), (12.36, -10.22), (12.46, -10.12), (12.46, -9.30), (0, -9.30)], 0, max(120, w.Q["circle"] // 2), closed=False)
+    glass = lathe([(0, -10.22), (12.45, -10.22), (12.55, -10.12), (12.55, -9.30), (0, -9.30)], 0, max(120, w.Q["circle"] // 2), closed=False)
     meshes = []
     for name, mat, m in case[1]:
         if name == "Case_Middle_Mesh": m = drill(m)

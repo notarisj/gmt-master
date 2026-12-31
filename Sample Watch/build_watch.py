@@ -20,17 +20,18 @@ import numpy as np
 
 # Heights, from the back to the front
 DATE_WHEEL = (-0.70, -0.54)
-DATE_INK = (-0.515, -0.485)
+DATE_INK = (-0.56, -0.485)
 DIAL = (-0.45, -0.25)              # the dial's face is 0.25 behind y = 0
-PRINT = (-0.23, -0.20)
-MARKER = (-0.23, 0.20)
-MARKER_LUME = (-0.23, 0.15)
-WINDOW_FRAME = (-0.23, -0.04)
+PRINT = (-0.27, -0.20)              # what stands on the dial starts a little inside it, so that no air shows between
+MARKER = (-0.27, 0.20)
+MARKER_LUME = (-0.26, 0.15)
+WINDOW_FRAME = (-0.27, -0.04)
 HOUR = (0.32, 0.50)
 GMT = (0.56, 0.72)
 MINUTE = (0.78, 0.94)
 SECOND = (1.00, 1.12)
 LUME_INSET = 0.02                  # the lume lies this far inside the hand's faces
+SEAT = 0.04                        # and reaches this far into the metal around it, as everything does that is fixed to something
 POST_TOP = 1.20
 GLASS = (1.32, 1.95)
 LENS = (1.98, 2.42)
@@ -54,7 +55,7 @@ AUTO_TEXT = (-5.6, 0.78)
 
 # Glass and lens
 GLASS_R = 14.86
-GASKET_R = (14.90, 15.30)
+GASKET_R = (14.84, 15.32)
 LENS_W, LENS_H, LENS_CORNER = 6.2, 5.1, 0.95
 
 # Bezel
@@ -63,9 +64,9 @@ BEZEL_R = 20.35
 BEZEL_BORE = 15.35
 LIP_IN = (15.85, 1.56)             # outer radius and height of the inner lip
 LIP_OUT = (19.10, 1.10)            # inner radius and height of the outer lip
-INSERT_R = (15.88, 19.07)
-INSERT_TOP = (1.50, 1.02)          # at the inner and at the outer edge
-INSERT_BOTTOM = 0.35
+INSERT_R = (15.82, 19.13)
+INSERT_TOP = (1.51, 1.01)          # at the inner and at the outer edge
+INSERT_BOTTOM = 0.29
 SCALLOPS, SCALLOP_DEPTH, SCALLOP_R = 48, 0.42, 1.15
 NUMERAL_R, NUMERAL_H = 17.50, 1.80
 
@@ -77,7 +78,7 @@ LUG_GAP = 10.05                    # half the width between the lugs
 LUG_DROP, LUG_SAG = 3.8, 1.2       # how far the top and the bottom curve down at the lug's end
 CASE_CHAMFER = 0.42
 CASE_CORNER = 0.45                 # where the lugs meet the round case
-BACK_R, BACK = 17.6, (-10.35, -9.05)
+BACK_R, BACK = 17.6, (-10.35, -8.95)
 BAR_Z, BAR_H, BAR_R = 22.4, -7.65, 0.70
 
 # Crown
@@ -102,8 +103,8 @@ MATERIALS = ["Steel_Polished", "Steel_Brushed", "Platinum", "Ceramic_Black", "Di
              "Lume", "Lacquer_Green", "DateWheel_White", "DateWheel_Ink", "Sapphire"]
 
 # ---------------------------------------------------------------- the two levels of detail
-STANDARD = dict(circle=480, small=40, arc=3, edge=3, tooth=20, flute=14, crowntop=4, strip=1.5, lens=(8, 10), glyph=0.004)
-DETAIL = dict(circle=576, small=72, arc=4, edge=4, tooth=24, flute=20, crowntop=6, strip=0.9, lens=(12, 16), glyph=0.002)
+STANDARD = dict(circle=480, small=40, arc=3, edge=3, tooth=20, flute=14, crowntop=4, strip=1.5, lens=(8, 10), glyph=0.002)
+DETAIL = dict(circle=576, small=72, arc=4, edge=4, tooth=24, flute=20, crowntop=6, strip=0.9, lens=(12, 16), glyph=0.001)
 Q = STANDARD
 
 # ---------------------------------------------------------------- meshes: points, a normal each, triangles
@@ -429,41 +430,59 @@ _line = lambda *a: ("line",) + a
 _arc = lambda *a: ("arc",) + a
 
 
+def _edge(p, q, side, *within):
+    """A straight stroke, one edge of which runs through p and q: its left one, going from p to q, if side is 1, or its right one if -1.
+    It ends at the box around the letter, or at the heights in within."""
+    p, q = np.array(p), np.array(q); u = unit(q - p); n = np.array([u[1], -u[0]]) * STROKE * side
+    return ("line", *(p + n - u * 2), *(p + n + u * 2)) + within
+
+
+def _tangent(p, c, r):
+    """Where a line from p touches the circle about c, on its right, and the angle there in degrees."""
+    d = np.array(c) - p; a = math.atan2(d[1], d[0]) - math.asin(r / math.hypot(*d)); return np.array(c) + r * np.array([math.sin(a), -math.cos(a)]), math.degrees(a) - 90
+
+
+def _half(x, h):
+    """Half the width at its end of a slanted stroke with an outer edge from 0 to half a width before x, over a height of h: two of them then meet as one."""
+    e = STROKE
+    for _ in range(20): e = STROKE * math.hypot(x - e, h) / h
+    return e
+
+
 def strokes(ch):
-    t = STROKE; w = {"M": .86, "A": .74, "O": .70, "U": .66, "G": .68, "C": .66, "T": .62, "I": 2 * t, "1": .36}.get(ch, .60)
+    """Every stroke is as wide as the others. Slanted ones end flush with the letter's box, and with the bars that they meet."""
+    t = STROKE; w = {"M": .86, "A": .76, "O": .70, "U": .66, "G": .68, "C": .66, "T": .62, "I": 2 * t, "1": .40, "4": .64}.get(ch, .60)
     r = (w - 2 * t) / 2; c = w / 2; lo, hi = t + r, 1 - t - r; L, R = t, w - t
-    top, foot = 1 - t, t
-    S = {
-        "0": [_arc(c, hi, r, 0, 180), _arc(c, lo, r, 180, 360), _line(L, lo, L, hi), _line(R, lo, R, hi)],
-        "1": [_line(w - t, 0, w - t, 1), _line(.045, .76, w - t, .95)],
-        "2": [_arc(c, hi, r, -38, 172), _line(c + r * math.cos(math.radians(38)) + .012, hi - r * math.sin(math.radians(38)) + .015, L + .03, foot), _line(0, foot, w, foot)],
-        "3": [_arc(c, .29, .21, -155, 90), _arc(c, .71, .21, -90, 155), _line(c - .09, .5, c + .01, .5)],
-        "4": [_line(w - .17, 0, w - .17, 1), _line(w - .185, .985, .06, .27), _line(0, .27, w, .27)],
-        "5": [_line(L + .01, top, w - .04, top), _line(L + .03, .46, L + .03, 1), _arc(c - .01, .31, .23, -150, 128)],
-        "6": [_arc(c, lo, r, 0, 360), _line(L, lo, L, hi), _arc(c, hi, r, 32, 180)],
-        "7": [_line(0, top, w, top), _line(w - .09, 1.0, .17, -.1)],
-        "8": [_arc(c, .295, .215, 0, 360), _arc(c, .725, .195, 0, 360)],
-        "G": [_arc(c, hi, r, 28, 180), _arc(c, lo, r, 180, 360), _line(L, lo, L, hi), _line(R, lo, R, .53), _line(c, .46, R + t, .46)],
-        "C": [_arc(c, hi, r, 28, 180), _arc(c, lo, r, 180, 332), _line(L, lo, L, hi)],
-        "M": [_line(L, 0, L, 1), _line(R, 0, R, 1), _line(L + .01, 1.02, c, .28), _line(R - .01, 1.02, c, .28)],
-        "T": [_line(0, top, w, top), _line(c, 0, c, top)],
-        "A": [_line(.055, -.1, c - .015, 1.04), _line(w - .055, -.1, c + .015, 1.04), _line(.16, .29, w - .16, .29)],
-        "U": [_arc(c, lo, r, 180, 360), _line(L, lo, L, 1), _line(R, lo, R, 1)],
-        "I": [_line(c, 0, c, 1)],
-    }
-    S["O"] = S["0"]
-    return (S["6"] if ch == "9" else S[ch]), w
+    top, foot = 1 - t, t; S = []
+    if ch in "0O": S = [_arc(c, hi, r, 0, 180), _arc(c, lo, r, 180, 360), _line(L, lo, L, hi), _line(R, lo, R, hi)]
+    elif ch == "1": S = [_line(R, 0, R, 1), _edge((0, .80), (R - t, 1), 1)]
+    elif ch == "2":                                       # from the base's own corner, and into the bowl without a bend
+        q, a = _tangent((0, 2 * t), (c, hi), r - t); S = [_arc(c, hi, r, a, 172), ("line", *(q - (q - (0, 2 * t)) * 1.5 + t * unit(q - (c, hi))), *(q + t * unit(q - (c, hi)))), _line(0, foot, w, foot)]
+    elif ch == "3": S = [_arc(c, lo, r, 188, 450), _arc(c, .72, .20, -90, 172), _line(c - .10, .52, c, .52)]
+    elif ch == "4": S = [_line(w - .20, 0, w - .20, 1), _edge((0, .27 + t), (w - .305, 1), 1, .27 - t, 1), _line(0, .27, w, .27)]
+    elif ch == "5": S = [_line(L, top, w - .04, top), _line(L, .36 + r, L, 1), _arc(c, lo, r, 188, 360), _arc(c, .36, r, 0, 90), _line(R, lo, R, .36), _line(L, .36 + r, c, .36 + r)]
+    elif ch == "6": S = [_arc(c, lo, r, 180, 360), _arc(c, .38, r, 0, 180), _line(R, lo, R, .38), _line(L, lo, L, hi), _arc(c, hi, r, 8, 180)]
+    elif ch == "7": S = [_line(0, top, w, top), _edge((.27, 0), (w, 1 - 2 * t), -1)]
+    elif ch == "8": S = [_arc(c, lo, r, 0, 360), _arc(c, .72, .20, 0, 360)]
+    elif ch == "G": S = [_arc(c, hi, r, 8, 180), _arc(c, lo, r, 180, 360), _line(L, lo, L, hi), _line(R, lo, R, .46), _line(c, .46, w, .46)]
+    elif ch == "C": S = [_arc(c, hi, r, 8, 180), _arc(c, lo, r, 180, 352), _line(L, lo, L, hi)]
+    elif ch == "M": e = _half(c - .01, .72); S = [_line(L, 0, L, 1), _line(R, 0, R, 1), _edge((.01, 1), (c - e, .28), -1, .28, 1), _edge((c + e, .28), (w - .01, 1), -1, .28, 1)]
+    elif ch == "T": S = [_line(0, top, w, top), _line(c, 0, c, top)]
+    elif ch == "A": e = _half(c, 1); S = [_edge((0, 0), (c - e, 1), 1), _edge((c + e, 1), (w, 0), 1), _line(.16, .29, w - .16, .29)]
+    elif ch == "U": S = [_arc(c, lo, r, 180, 360), _line(L, lo, L, 1), _line(R, lo, R, 1)]
+    elif ch == "I": S = [_line(c, 0, c, 1)]
+    return S, w
 
 
 def distance(ch):
     S, w = strokes(ch)
     def f(p):
-        if ch == "9": p = np.array([w, 1.0]) - p
         d = np.full(p.shape[:-1], 9.0)
         for s in S:
             if s[0] == "line":
                 a, b = np.array(s[1:3]), np.array(s[3:5]); l = np.linalg.norm(b - a); u = (b - a) / l; q = p - a
-                e = np.maximum(np.abs(q[..., 0] * u[1] - q[..., 1] * u[0]) - STROKE, np.abs(q @ u - l / 2) - l / 2)
+                e = np.maximum(np.abs(q[..., 0] * u[1] - q[..., 1] * u[0]) - STROKE, np.abs(q @ u - l / 2) - l / 2 - .004)          # a hair longer, so that no seam is left where it runs into a curve
+                if len(s) > 5: e = np.maximum(e, np.maximum(s[5] - p[..., 1], p[..., 1] - s[6]))
             else:
                 q = p - np.array(s[1:3]); e = np.abs(np.hypot(q[..., 0], q[..., 1]) - s[3]) - STROKE
                 if s[5] - s[4] < 360:
@@ -471,7 +490,7 @@ def distance(ch):
                     g = -(math.cos(a) * q[..., 1] - math.sin(a) * q[..., 0]); h = math.cos(b) * q[..., 1] - math.sin(b) * q[..., 0]
                     e = np.maximum(e, np.maximum(g, h) if s[5] - s[4] <= 180 else np.minimum(g, h))
             d = np.minimum(d, e)
-        return np.maximum(d, np.maximum(-p[..., 1], p[..., 1] - 1))
+        return np.maximum(d, np.maximum(np.abs(p[..., 0] - w / 2) - w / 2, np.abs(p[..., 1] - .5) - .5))
     return f, w
 
 
@@ -482,6 +501,7 @@ def glyph(ch):
     """The outlines of a character 1 high, and its width."""
     key = (ch, Q["glyph"])
     if key in _glyphs: return _glyphs[key]
+    if ch == "9": L, w = glyph("6"); _glyphs[key] = [([w, 1.0] - A, -M) for A, M in L], w; return _glyphs[key]
     f, w = distance(ch); g = 0.0091
     xs, zs = np.arange(-.1237, w + .12, g), np.arange(-.0531, 1.06, g)
     D = f(np.stack(np.meshgrid(xs, zs, indexing="ij"), -1)); nxt = {}
@@ -495,7 +515,7 @@ def glyph(ch):
             m = next((k - d) % 4 for d in range(1, 5) if (k - d) % 4 in into)
             e = lambda q: ((min(c[q], c[(q + 1) % 4])), (max(c[q], c[(q + 1) % 4])))
             nxt[e(k)] = e(m)
-    loops = []
+    loops = []; G_ = lambda p, h=1e-6: np.stack([(f(p + d) - f(p - d)) / (2 * h) for d in np.eye(2) * h], -1)
     while nxt:
         a = first = next(iter(nxt)); l = []
         while True:
@@ -503,16 +523,34 @@ def glyph(ch):
             if a == first: break
         p = np.array(l) * g + [xs[0], zs[0]]
         for _ in range(3):                                # onto the exact outline
-            h = 1e-5; G = np.stack([(f(p + d) - f(p - d)) / (2 * h) for d in np.eye(2) * h], -1)
-            p = p - f(p)[:, None] * G / np.maximum((G * G).sum(1), .3)[:, None]
-        k = int(np.argmax(np.linalg.norm(p - p.mean(0), axis=1))); p = np.roll(p, -k, 0)
-        def thin(a, b):
-            if b - a < 2: return [a]
-            d = p[b % len(p)] - p[a]; q = p[a + 1:b] - p[a]; L = np.linalg.norm(d)
-            e = np.abs(q[:, 0] * d[1] - q[:, 1] * d[0]) / L if L > 1e-9 else np.linalg.norm(q, axis=1)
-            m = int(np.argmax(e)); return [a] if e[m] < Q["glyph"] else thin(a, a + 1 + m) + thin(a + 1 + m, b)
-        half = int(np.argmax(np.linalg.norm(p - p[0], axis=1)))
-        loops.append(p[thin(0, half) + thin(half, len(p))])
+            G = G_(p); p = p - f(p)[:, None] * G / np.maximum((G * G).sum(1), .3)[:, None]
+        # the grid cuts every corner off a little: where the outline turns between two points, the corner is where their edges meet
+        n = unit(G_(p)); q, sharp = [], []
+        for i in range(len(p)):
+            q.append(p[i]); a, b = n[i], n[(i + 1) % len(p)]; x = a[0] * b[1] - a[1] * b[0]
+            if a @ b < .94 and abs(x) > .05:
+                m = np.linalg.solve(np.array([a, b]), [a @ p[i], b @ p[(i + 1) % len(p)]])
+                if np.linalg.norm(m - p[i]) < 4 * g: sharp.append(len(q)); q.append(m)
+        # and where a straight edge runs into a curve, a point stays too, so that the edge is quite straight
+        ends = [np.array(c[1:3]) + (c[3] + k * STROKE) * np.array([math.cos(math.radians(a)), math.sin(math.radians(a))]) for c in strokes(ch)[0] if c[0] == "arc" and c[5] - c[4] < 360 for a in c[4:6] for k in (-1, 1)]
+        for x in ends:
+            if abs(f(x[None])[0]) > 1e-7: continue
+            A = np.array(q); B = np.roll(A, -1, 0); L = np.maximum(((B - A) ** 2).sum(1), 1e-18); u = np.clip(((x - A) * (B - A)).sum(1) / L, 0, 1); d = np.linalg.norm(A + u[:, None] * (B - A) - x, axis=1); i = int(np.argmin(d))
+            if d[i] > g / 4: continue
+            near = {k for k in range(len(q)) if np.linalg.norm(q[k] - x) < g / 9}; new = i + 1; kept = [k for k in range(len(q)) if k not in near]; place = sum(k < new for k in kept)      # it takes the place of what lies almost on it
+            sharp = sorted({(n := kept.index(k)) + (n >= place) for k in sharp if k not in near} | {place}); q = [q[k] for k in kept]; q.insert(place, x)
+        p = np.array(q)
+        if sharp: p = np.roll(p, -sharp[0], 0); sharp = [i - sharp[0] for i in sharp]
+        else: sharp = [0, int(np.argmax(np.linalg.norm(p - p[0], axis=1)))]
+        def run(a, b):
+            """Between two kept points the outline is straight, or a part of a circle: then in even steps."""
+            A, B = p[a], p[b % len(p)]; m = p[a + 1:b]; d = B - A; L = np.linalg.norm(d)
+            if not len(m) or np.abs((m - A) @ [d[1], -d[0]]).max() < 2e-5 * L: return [A]
+            M = m[len(m) // 2]; q = np.array([M - A, B - A]); o = A + np.linalg.solve(2 * q, (q * q).sum(1)); r = np.linalg.norm(A - o)
+            if np.abs(np.linalg.norm(m - o, axis=1) - r).max() > 2e-4: raise SystemExit(f"the outline of {ch} is neither straight nor round near {M}")
+            t = np.unwrap(np.arctan2(*(np.vstack([A, m, B]) - o).T[::-1])); t = np.linspace(t[0], t[-1], math.ceil(abs(t[-1] - t[0]) / (2 * math.acos(1 - Q["glyph"] / r)) - 1e-6) + 1)[1:-1]
+            return [A, *(o + r * np.column_stack([np.cos(t), np.sin(t)]))]
+        loops.append(np.array([x for a, b in zip(sharp, sharp[1:] + [len(p)]) for x in run(a, b)]))
     size = lambda l: (l[:, 0] * np.roll(l[:, 1], -1) - l[:, 1] * np.roll(l[:, 0], -1)).sum()
     if max(loops, key=lambda l: abs(size(l))) is not None and size(max(loops, key=lambda l: abs(size(l)))) < 0: loops = [l[::-1] for l in loops]
     loops.sort(key=size, reverse=True)
@@ -540,24 +578,24 @@ def hand(name, metal, right, radii, windows, bore, level):
     e = edge(0.055)
     body = extrude([rounded(pts, rr, 4 * Q["arc"], least=5), hole(circle(bore, Q["small"]))] + [hole(rounded(w, .13)) for w in windows], h0, h1, e, e)
     lume = []
-    for w in windows:                                     # the window, 0.03 smaller all round
-        A, M = rounded(w, .13); lume.append(extrude([(A - M * .03, M)], h0 + LUME_INSET, h1 - LUME_INSET, edge(.04), edge()))
+    for w in windows:                                     # it fills the window, and its sides lie inside the metal
+        A, M = rounded(w, .13); lume.append(extrude([(A + M * SEAT, M)], h0 + LUME_INSET, h1 - LUME_INSET))
     return (name, [(name + "_Mesh", metal, body), (name + "_Lume_Mesh", "Lume", join(*lume))])
 
 
 def hands():
     trap = lambda z0, z1, a, b: [(-a, z0), (a, z0), (b, z1), (-b, z1)]
     hour = hand("HourHand", "Steel_Polished", [(1.15, -1.15), (1.15, .75), (.72, 2.1), (.98, 7.25), (0, 8.75)], [1.12, .9, 2.5, .25, .12],
-                [trap(2.7, 5.1, .42, .54), [(-.56, 5.5), (.56, 5.5), (.66, 7.12), (0, 8.13), (-.66, 7.12)]], .74, HOUR)
+                [trap(2.7, 5.1, .42, .54), [(-.56, 5.5), (.56, 5.5), (.66, 7.12), (0, 8.13), (-.66, 7.12)]], .685, HOUR)
     gmt = hand("GmtHand", "Lacquer_Green", [(.92, -.92), (.92, .6), (.24, 1.7), (.20, 8.6), (.98, 10.35), (0, 12.45)], [.9, .7, 1.2, .8, .22, .10],
-               [[(0, 9.0), (.64, 10.38), (0, 11.75), (-.64, 10.38)]], .60, GMT)
+               [[(0, 9.0), (.64, 10.38), (0, 11.75), (-.64, 10.38)]], .545, GMT)
     minute = hand("MinuteHand", "Steel_Polished", [(.95, -.95), (.95, .7), (.52, 2.0), (.74, 11.3), (0, 12.7)], [.93, .8, 2.5, .22, .10],
-                  [trap(2.8, 7.6, .28, .39), [(-.40, 8.0), (.40, 8.0), (.47, 11.2), (0, 12.05), (-.47, 11.2)]], .46, MINUTE)
+                  [trap(2.8, 7.6, .28, .39), [(-.40, 8.0), (.40, 8.0), (.47, 11.2), (0, 12.05), (-.47, 11.2)]], .405, MINUTE)
     second = hand("SecondHand", "Steel_Polished",
                   [(.16, -4.7), (.40, -4.2), (.34, -2.9), (.13, -2.3), (.14, -.86), (.273, -.66), (.66, -.273), (.66, .273), (.273, .66), (.14, .86), (.11, 8.5), (.42, 8.95), (.42, 10.85), (.10, 11.3), (.07, 13.1)],
-                  [.15, .3, .3, .3, .15, .66, .66, .66, .66, .15, .3, .25, .25, .3, .068], [rounded_box(-.24, .24, 9.1, 10.7)], .26, SECOND)
+                  [.15, .3, .3, .3, .15, .66, .66, .66, .66, .15, .3, .25, .25, .3, .068], [rounded_box(-.24, .24, 9.1, 10.7)], .205, SECOND)
     r = [.70, .56, .42, .22]; s = [(HOUR[1] + GMT[0]) / 2, (GMT[1] + MINUTE[0]) / 2, (MINUTE[1] + SECOND[0]) / 2]
-    post = lathe([(0, -.52), (r[0], -.52), (r[0], s[0]), (r[1], s[0]), (r[1], s[1]), (r[2], s[1]), (r[2], s[2]), (r[3], s[2]), (r[3], POST_TOP), (0, POST_TOP)],
+    post = lathe([(0, -.58), (r[0], -.58), (r[0], s[0]), (r[1], s[0]), (r[1], s[1]), (r[2], s[1]), (r[2], s[2]), (r[3], s[2]), (r[3], POST_TOP), (0, POST_TOP)],
                  [0, 0, .03, 0, .03, 0, .03, 0, .09, 0], Q["small"], closed=False)
     return ("Hands", [hour, minute, second, gmt, ("HandPosts_Mesh", "Steel_Polished", post)])
 
@@ -576,13 +614,13 @@ def bezel():
     n = P.shape[1]; few = n // max(1, round(n / Q["circle"])) if n % Q["circle"] else Q["circle"]
     few = max(k for k in range(1, Q["circle"] + 1) if n % k == 0 and (n // k) % 2 == 0)
     a = LIP_OUT[0] + .14
-    A, M = rounded([(a, LIP_OUT[1]), (LIP_OUT[0], LIP_OUT[1]), (LIP_OUT[0], INSERT_BOTTOM - .04), (LIP_IN[0], INSERT_BOTTOM - .04), LIP_IN,
+    A, M = rounded([(a, LIP_OUT[1]), (LIP_OUT[0], LIP_OUT[1]), (LIP_OUT[0], INSERT_BOTTOM + .02), (LIP_IN[0], INSERT_BOTTOM + .02), LIP_IN,
                     (BEZEL_BORE, LIP_IN[1]), (BEZEL_BORE, BEZEL_BOTTOM), (a, BEZEL_BOTTOM)], [0, .06, 0, 0, .1, .1, .1, 0], closed=False)
     p, m = around(A, M, few)
     ring = join(surface(P, N), surface(p, m), bridge(p[0], m[0], P[-1], N[-1]), bridge(p[-1], m[-1], P[0], N[0]))
     slope = (INSERT_TOP[1] - INSERT_TOP[0]) / (INSERT_R[1] - INSERT_R[0]); top = lambda r: INSERT_TOP[0] + (r - INSERT_R[0]) * slope
     insert = lathe([(INSERT_R[0], INSERT_BOTTOM), (INSERT_R[1], INSERT_BOTTOM), (INSERT_R[1], INSERT_TOP[1]), (INSERT_R[0], INSERT_TOP[0])], [0, 0, .08, .08])
-    marks = []; flat = (.025, .06)
+    marks = []; flat = (-.02, .06)
     for h in range(24):
         a = h * 15
         if h == 0:
@@ -615,12 +653,12 @@ def dial():
         A, M = rounded([(-w0, r0), (w0, r0), (w1, r1), (-w1, r1)], .22, Q["arc"] + 1)
         inner = rounded([(-w0 + MARKER_RIM, r0 + MARKER_RIM), (w0 - MARKER_RIM, r0 + MARKER_RIM), (w1 - MARKER_RIM, r1 - MARKER_RIM), (-w1 + MARKER_RIM, r1 - MARKER_RIM)], .10, Q["arc"] + 1)
         frames.append(turned(extrude([(A, M), hole(inner)], *MARKER, edge(.06, seg=Q["edge"] + 1)), angle, (dx, 0)))
-        lumes.append(turned(extrude([(inner[0] - inner[1] * .03, inner[1])], *MARKER_LUME, edge(.06)), angle, (dx, 0)))
+        lumes.append(turned(extrude([(inner[0] + inner[1] * SEAT, inner[1])], *MARKER_LUME), angle, (dx, 0)))
     for h in range(12):
         if h == 0: [marker(0, *MARKER_LONG_R, .50, .62, s * .78) for s in (-1, 1)]
         elif h in (6, 9): marker(h * 30, *MARKER_LONG_R, .55, .80)
         elif h != 3: marker(h * 30, *MARKER_R, .48, .82)
-    frames.append(extrude([rect(x0 - .22, x1 + .22, -z - .22, z + .22, .30, Q["arc"] + 1), hole(rect(x0 + .0, x1, -z, z, .16, Q["arc"] + 1))], *WINDOW_FRAME, edge(.06)))
+    frames.append(extrude([rect(x0 - .22, x1 + .22, -z - .22, z + .22, .30, Q["arc"] + 1), hole(rect(x0 + .015, x1 - .015, -z + .015, z - .015, .16, Q["arc"] + 1))], *WINDOW_FRAME, edge(.06)))
     rehaut = lathe([(REHAUT_R[0], PRINT[0]), (REHAUT_R[2], PRINT[0]), (REHAUT_R[2], REHAUT_TOP), (REHAUT_R[1], REHAUT_TOP)], [.05, 0, 0, .08])
     return ("Dial", [("Dial_Base_Mesh", "Dial_Black", base), ("Dial_HourTicks_Mesh", "Print_White", join(*ticks)), ("Dial_Print_Mesh", "Print_White", words),
                      ("Marker_Frames_Mesh", "Steel_Polished", join(*frames)), ("Marker_Lumes_Mesh", "Lume", join(*lumes)), ("Rehaut_Mesh", "Rehaut_Steel", rehaut)])
@@ -628,7 +666,7 @@ def dial():
 
 def crystal():
     R, (h0, h1) = GLASS_R, GLASS
-    glass = lathe([(0, h0), (R, h0), (R, h1 - .30), (R - .30, h1), (0, h1)], [0, .05, .12, .12, 0], closed=False, seg=Q["edge"] * 2)
+    glass = lathe([(0, h0), (R, h0), (R, h1 - .30), (R - .30, h1), (0, h1)], [0, 0, .12, .12, 0], closed=False, seg=Q["edge"] * 2)
     # The lens: rings from its rim to its middle, one closed skin
     A, M = rounded(rounded_box(-LENS_W / 2, LENS_W / 2, -LENS_H / 2, LENS_H / 2), LENS_CORNER, Q["lens"][0])
     t = [0] + [i for i in range(1, len(A) + 1)]
@@ -652,7 +690,7 @@ def crystal():
         return np.column_stack([p[:, 0] + WINDOW_X, p[:, 1], p[:, 2] + LENS_DOME * u * f])
     # one point in the middle and one normal, so that the skin is closed
     lens = deform(lens, dome)
-    gasket = lathe([(GASKET_R[0], .2), (GASKET_R[1], .2), (GASKET_R[1], 1.50), (GASKET_R[0], 1.50)], [0, 0, .08, .08])
+    gasket = lathe([(GASKET_R[0], .2), (GASKET_R[1], .2), (GASKET_R[1], 1.50), (GASKET_R[0], 1.50)], [0, 0, 0, .08])
     return ("Crystal", [("Crystal_Glass_Mesh", "Sapphire", glass), ("Crystal_Cyclops_Mesh", "Sapphire", lens), ("Crystal_Gaskets_Mesh", "Dial_Black", gasket)])
 
 
@@ -681,7 +719,7 @@ def case():
     A, M = np.array([a for a, _ in q]), np.array([m for _, m in q])
     A = np.vstack([A, A[-2::-1] * [-1, 1]]); M = np.vstack([M, M[-2::-1] * [-1, 1]])
     A = np.vstack([A, A[-2:0:-1] * [1, -1]]); M = np.vstack([M, M[-2:0:-1] * [1, -1]])
-    bore = hole(circle(12.6, Q["small"]))
+    bore = hole(circle(12.6, max(88, Q["small"] * 2)))                      # it shows through a clear dial
     lv = [s * z for z in np.arange(13.2, LUG_Z, Q["strip"] / 5) for s in (1, -1)]
     e = edge(.07, CASE_CHAMFER)
     outline = split((A, M), lv)
@@ -694,7 +732,7 @@ def case():
                  [0, .1, .05, .1, .1, 0, 0], Q["circle"] // 2, closed=False)
     bars = []
     for s in (1, -1):
-        P, N = around(*rounded([(0, -LUG_GAP + .06), (BAR_R, -LUG_GAP + .06), (BAR_R, LUG_GAP - .06), (0, LUG_GAP - .06)], [0, .08, .08, 0], closed=False), Q["small"] // 2)
+        P, N = around(*rounded([(0, -LUG_GAP - .05), (BAR_R, -LUG_GAP - .05), (BAR_R, LUG_GAP + .05), (0, LUG_GAP + .05)], [0, .08, .08, 0], closed=False), Q["small"] // 2)
         m = surface(P, N); bars.append(deform(m, lambda p: np.column_stack([p[:, 2], p[:, 0] + s * BAR_Z, p[:, 1] + BAR_H])))
     return ("Case", [("Case_Middle_Mesh", "Steel_Polished", deform(join(side, bottom), curve)), ("Case_Tops_Mesh", "Steel_Brushed", deform(top, curve)),
                      ("Case_Back_Mesh", "Steel_Brushed", back), ("Case_SpringBars_Mesh", "Steel_Brushed", join(*bars)), ("Crown_Mesh", "Steel_Polished", crown())])
@@ -707,7 +745,7 @@ def crown():
     P, N = toothed(outer, scooped(CROWN_R, FLUTES, FLUTE_DEPTH, FLUTE_R, .14), FLUTES, Q["flute"])
     n = P.shape[1] // 2; r = inner - .26
     end = around(*rounded([(r, x1), (1.55, x1), (1.32, x1 - .22), (0, x1 - .10)], [0, .1, .15, 0], Q["crowntop"], closed=False), n)
-    foot = around(*rounded([(0, 20.54), (CROWN_TUBE, 20.54), (CROWN_TUBE, x0), (r, x0)], 0, closed=False), n)
+    foot = around(*rounded([(0, 20.38), (CROWN_TUBE, 20.38), (CROWN_TUBE, x0), (r, x0)], 0, closed=False), n)
     m = join(surface(P, N), surface(*end), surface(*foot), bridge(end[0][0], end[1][0], P[-1], N[-1]), bridge(foot[0][-1], foot[1][-1], P[0], N[0]))
     return deform(m, lambda p: np.column_stack([p[:, 2], p[:, 0], p[:, 1] + CROWN_H]))
 
@@ -809,8 +847,8 @@ def bracelet():
     shell = [bent(L, -c + g, c - g, CLASP_N[0], CLASP_N[1] + .08, mid)]
     r = (CLASP_HALF - hi) / 5
     shell += [bent(r - .10, -w, w, CLASP_N[0], CLASP_N[1] - .12, hi + r * (i + .5) + .05, step=.6) for i in range(5)]
-    shell += [flip(m, 0) for m in [bent(3.6, w + .06, w + .55, .25, 1.05, -6.5)]] + [bent(3.6, w + .06, w + .55, .25, 1.05, -6.5)]
-    shell += [bent(29, -4.6, 4.6, -.80, -.18, 0), bent(22, -3.6, 3.6, -1.50, -.88, -1.5)]
+    shell += [flip(m, 0) for m in [bent(3.6, w - .05, w + .55, .25, 1.05, -6.5)]] + [bent(3.6, w - .05, w + .55, .25, 1.05, -6.5)]
+    shell += [bent(29, -4.6, 4.6, -.80, -.06, 0), bent(22, -3.6, 3.6, -1.50, -.76, -1.5)]
     return ("Bracelet", [("Bracelet_Links_Polished_Mesh", "Steel_Polished", join(*polished)), ("Bracelet_Links_Brushed_Mesh", "Steel_Brushed", join(*brushed))]), \
            ("Clasp", [("Clasp_Polished_Mesh", "Steel_Polished", join(*shell)), ("Clasp_Brushed_Mesh", "Steel_Brushed", join(side, flip(side, 0)))])
 

@@ -17,6 +17,8 @@ MESHES = {"HourHand": "HourHand_Mesh HourHand_Lume_Mesh", "MinuteHand": "MinuteH
 MATERIALS = "Steel_Polished Steel_Brushed Platinum Ceramic_Black Dial_Black Rehaut_Steel Print_White Lume Lacquer_Green DateWheel_White DateWheel_Ink Sapphire".split()
 LIMIT = {"watch": 250000, "watch-detail": 500000}
 GAP = 0.02
+LOOSE = {"Bracelet", "Clasp"}                                # their parts have hairlines of air between them, as in a real one
+HELD = [{"HandPosts_Mesh", h + "_Mesh"} for h in ("HourHand", "MinuteHand", "SecondHand", "GmtHand")]      # what fits onto something in another group. In one group anything may
 TWO_HALVES = [("Case_Middle_Mesh", "Case_Tops_Mesh")]      # one skin in two finishes: they meet at an edge, and close together
 
 failed = 0
@@ -120,13 +122,47 @@ def near(A, B, reach):
     return np.vstack(out) if out else np.zeros((0, 2), int)
 
 
-def clearances(pieces, moving=None):
-    """Each piece: (mesh name, triangles). Yields pairs that come within twice the gap."""
+def fits(a, b, up): return (up[a] == up[b] != "Bracelet") or {a, b} in HELD
+
+
+def seated(pieces, up):
+    """The groups that don't hang together: their pieces have to reach into each other, or air shows between them. With how many lots there are."""
+    out = {}
+    for g in sorted({up[n] for n, _ in pieces} - LOOSE - {"Hands", "Crystal"}):
+        P = [(n, T) for n, T in pieces if up[n] == g or (n == "Crystal_Gaskets_Mesh" and g == "Crystal")]; E = [(i, i) for i in range(len(P))]
+        for i in range(len(P)):
+            for j in range(i):
+                q = near(P[i][1], P[j][1], 1e-6)
+                if (P[i][0], P[j][0]) in TWO_HALVES or (P[j][0], P[i][0]) in TWO_HALVES or (len(q) and any(closest(P[i][1][q[k:k + 200000, 0]], P[j][1][q[k:k + 200000, 1]])[1].any() for k in range(0, len(q), 200000))): E.append((i, j))
+        L = components(np.array(E), len(P))
+        if len(set(L)) > 1: big = np.bincount(L).argmax(); out[g] = sorted({(P[i][0], *np.round(P[i][1].mean((0, 1)), 1).tolist()) for i in range(len(P)) if L[i] != big})
+    return out
+
+
+def flicker(pieces, mats):
+    """Pairs of pieces with a face in the same plane, looking the same way, in different finishes."""
+    out = {}; lo = np.array([t.min((0, 1)) for _, t in pieces]); hi = np.array([t.max((0, 1)) for _, t in pieces]); e = .004
+    for i in range(len(pieces)):
+        for j in np.nonzero(((hi[i] + e >= lo) & (lo[i] - e <= hi)).all(1))[0]:
+            if j <= i or mats[pieces[i][0]] == mats[pieces[j][0]]: continue
+            A, B = pieces[i][1], pieces[j][1]; q = near(A, B, e)
+            if not len(q): continue
+            a, b = A[q[:, 0]], B[q[:, 1]]; n, m = (np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) for t in (a, b)); s, r = np.linalg.norm(n, axis=1), np.linalg.norm(m, axis=1)
+            k = (s > 1e-6) & (r > 1e-6); k[k] = dot(n[k] / s[k][:, None], m[k] / r[k][:, None]) > .9995; a, b, n = a[k], b[k], n[k] / s[k][:, None]
+            hit = np.zeros(len(a), bool)
+            for x, y in ((a, b), (b, a)):
+                for w in ((1 / 3, 1 / 3, 1 / 3), (.8, .1, .1), (.1, .8, .1), (.1, .1, .8), (.45, .45, .1), (.45, .1, .45), (.1, .45, .45)): hit |= point_triangle(np.tensordot(x, np.array(w), (1, 0)), y[:, 0], y[:, 1], y[:, 2]) < e
+            if hit.any(): out.setdefault((pieces[i][0], pieces[j][0]), []).append(np.round(a[hit][0].mean(0), 2).tolist())
+    return out
+
+
+def clearances(pieces, moving=None, up=None):
+    """Each piece: (mesh name, triangles). Yields pairs that come within twice the gap, but for those that belong together."""
     lo = np.array([t.min((0, 1)) for _, t in pieces]); hi = np.array([t.max((0, 1)) for _, t in pieces]); reach = 2 * GAP
     for i in range(len(pieces)):
         for j in np.nonzero(((hi[i] + reach >= lo) & (lo[i] - reach <= hi)).all(1))[0]:
             if j <= i or (moving is not None and (pieces[i][0] in moving) == (pieces[j][0] in moving)): continue
-            if (pieces[i][0], pieces[j][0]) in TWO_HALVES: continue
+            if (pieces[i][0], pieces[j][0]) in TWO_HALVES or (up and fits(pieces[i][0], pieces[j][0], up)): continue
             A, B = pieces[i][1], pieces[j][1]; q = near(A, B, reach)
             if len(q):
                 best, crossed, spot = 9.0, 0, None
@@ -213,12 +249,13 @@ def check(path):
     say(min(fit) > .05, f"each number fits the window, with {min(fit):.2f} mm to spare or more"); say(min(others) > 0, f"its neighbours stay {min(others):.2f} mm outside the window")
 
     # the stack at the middle, front to back: what turns must clear at any angle
-    order = ["DateWheel_Mesh", "DateWheel_Numbers_Mesh", "Dial_Base_Mesh", "Dial_Print_Mesh", "HourHand_Mesh", "GmtHand_Mesh", "MinuteHand_Mesh", "SecondHand_Mesh", "Crystal_Glass_Mesh", "Crystal_Cyclops_Mesh"]
+    order = ["DateWheel_Numbers_Mesh", "Dial_Base_Mesh", "HourHand_Mesh", "GmtHand_Mesh", "MinuteHand_Mesh", "SecondHand_Mesh", "Crystal_Glass_Mesh", "Crystal_Cyclops_Mesh"]
     gaps = [(a, b, bounds(a)[0][1] - bounds(b)[1][1]) for a, b in zip(order, order[1:])]
     say(min(g for *_, g in gaps) >= GAP - 1e-4, "back to front: " + ", ".join(f"{b.replace('_Mesh', '')} +{g:.3f}" for _, b, g in gaps) + " mm")
     front = min(bounds(n)[0][1] for n in ("Marker_Frames_Mesh", "Marker_Lumes_Mesh", "Dial_HourTicks_Mesh")); say(front - bounds("HourHand_Mesh")[1][1] >= GAP, f"the hour hand passes {front - bounds('HourHand_Mesh')[1][1]:.2f} mm above the markers")
     say(all(bounds(h + "_Lume_Mesh")[0][1] >= bounds(h + "_Mesh")[0][1] and bounds(h + "_Lume_Mesh")[1][1] <= bounds(h + "_Mesh")[1][1] for h in ("HourHand", "MinuteHand", "SecondHand", "GmtHand")), "the hands' lume stays within their thickness")
     reach = max(np.hypot(M[n]["P"][:, 0], M[n]["P"][:, 2]).max() for n in M if "Hand_" in n); wall = np.hypot(*M["Rehaut_Mesh"]["P"][:, [0, 2]].T).min()
+    face = lambda n: bounds(n)[0][1]; say(face("DateWheel_Mesh") - face("DateWheel_Numbers_Mesh") >= GAP and face("Dial_Base_Mesh") - face("Dial_Print_Mesh") >= GAP, "the date's ink and the dial's print stand clear of what they are on")
     say(wall - reach > .1, f"the longest hand ends {wall - reach:.2f} mm inside the inner ring"); say(bounds("HandPosts_Mesh")[0][1] - bounds("Crystal_Glass_Mesh")[1][1] > GAP, "the post stays under the glass")
 
     def report(what, found):
@@ -228,11 +265,13 @@ def check(path):
         worst = {}
         for a, b, d, c, p in bad: k = (a, b); w = worst.get(k, (9, 0, 0, p)); worst[k] = (min(w[0], d), w[1] + c, w[2] + 1, p)
         for (a, b), (d, c, k, p) in worst.items(): print(f"          {a} / {b}: {k} pairs of pieces, least {d:.4f} mm, {c} crossings, as at {np.round(p, 2).tolist()}")
-    report(f"no crossings and no gap under {GAP} mm among all {len(pieces)} separate pieces, tested triangle by triangle", list(clearances(pieces)))
-    s = swallowed(pieces); say(not s, "no piece lies inside another" + (f": {set(s)}" if s else ""))
+    report(f"no crossings and no gap under {GAP} mm among all {len(pieces)} separate pieces, but where one is fixed to another, tested triangle by triangle", list(clearances(pieces, up=up)))
+    s = {x for x in swallowed(pieces) if not fits(*x, up)}; say(not s, "no piece lies inside another" + (f": {s}" if s else ""))
+    s = seated(pieces, up); say(not s, "every group hangs together, with no air between its parts" + "".join(f"\n          {g}: {v}" for g, v in s.items()))
+    s = flicker(pieces, {n: m["mat"] for n, m in M.items()}); say(not s, "no two finishes share a surface" + "".join(f"\n          {a} / {b}: {len(v)}, as at {v[0]}" for (a, b), v in s.items()))
     ring = {"Bezel_Mesh", "Bezel_Numerals_Mesh", "Bezel_Ring_Mesh"}; found = []
     for deg in (1.9, 3.75, 47.0):
-        t = np.radians(deg); R = np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]]); found += clearances([(n, T @ R if n in ring else T) for n, T in pieces], ring)
+        t = np.radians(deg); R = np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]]); found += clearances([(n, T @ R if n in ring else T) for n, T in pieces], ring, up)
     report("the same with the bezel turned by 1.9, 3.75 and 47 degrees", found)
     total = sum(len(m["F"]) for m in M.values()); say(total <= LIMIT.get(name, 500000), f"{total:,} triangles, of {LIMIT.get(name, 500000):,} allowed")
     return {n: (len(m["F"]), m["mat"], *bounds(n)) for n, m in M.items()}

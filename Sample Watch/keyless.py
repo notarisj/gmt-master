@@ -242,42 +242,42 @@ def build(b, add, bridge_holes=None):
     for k in np.arange(.2, 1.4, .01):           # as near as it may come to the click
         tp = pv + w * L * .55 + n * k; mid = pv + n * (k + 1.10) + w * L * .30; line = (1 - t) ** 2 * far + 2 * t * (1 - t) * mid + t ** 2 * tp
         if np.min(np.linalg.norm(line[:, None] - np.vstack([E_ * q + np.roll(E_, 1, 0) * (1 - q) for q in np.linspace(0, .97, 30)])[None], axis=-1)) > .035 + C + .004: break
-    root = tuple(far - w * .19)
-    add("ClickSpring", root, BLUE, b.put(b.ribbon(line, .07, 6.60, 6.74), (-root[0], -root[1]))); b.STILL_EXTRA["BarrelBridge"].append((STEEL, b.rod(.13, 6.35, 6.78, root)))
+    root = f["click"]["root"] = tuple(far - w * .19)
+    add("ClickSpring", root, BLUE, b.put(b.ribbon(line, .07, 6.60, 6.74), (-root[0], -root[1]))); b.STILL_EXTRA["BarrelBridge"].append((STEEL, b.rod(.20, 6.27, 6.78, root)))
     go = lambda c: (cw(tp, 1, c) - tp) @ n; f["click_spring"] = float(go(pv) / go(root))
     # --- the reversers' clutches
     p = f["pawl"]; ring = pawl_ring(p["shift"])
     for i, at in ((1, b.REVERSER_1), (2, b.REVERSER_2)):
         r1i, rr = b.pair(b.REVERSER_T, b.ROTOR_T, 3.2); add(f"Reverser{i}", at, BRASS, b.extrude([b.put_outline(b.gear_outline(b.REVERSER_T, r1i, rr if i == 1 else r1i), b.PHASE[f"rev{i}"]), b.hole(b.facets(ring))], 7.62, 7.78, b.bevel(.018)))
-        add(f"Reverser{i}", at, STEEL, b.extrude([b.circle(1.70, G["round"] * 2), b.hole(b.circle(.13, G["round"]))] + b.windows(.34, 1.48, 3, .22, .10, 20), 7.81, 7.89, b.bevel(.02)))
-        bars = b.soft(.25, b.disc(O, .42), b.bar(-p["pivot"], p["pivot"], .17)); add(f"Reverser{i}Pinion", at, STEEL, b.cut(bars, (-2, 2, -2, 2), 7.53, 7.595, [(O, .13)], .05, b.bevel(.012)), *[b.rod(.07, 7.625, 7.79, tuple(s * p["pivot"]), 12) for s in (1, -1)])
+        add(f"Reverser{i}", at, STEEL, b.extrude([b.circle(1.80, G["round"] * 2), b.hole(b.circle(.13, G["round"]))] + b.windows(.34, 1.48, 3, .22, .10, 20), 7.81, 7.89, b.bevel(.02)), b.collar(PAWL_ROOT + .02, 1.90, 7.75, 7.84, G["round"] * 2))
+        bars = b.soft(.25, b.disc(O, .42), b.bar(-p["pivot"], p["pivot"], .17)); add(f"Reverser{i}Pinion", at, STEEL, b.cut(bars, (-2, 2, -2, 2), 7.53, 7.595, [(O, .10 - b.SEAT)], .05, b.bevel(.012)), *[b.rod(.07, 7.57, 7.79, tuple(s * p["pivot"]), 12) for s in (1, -1)])
         for s, x in ((1, "A"), (-1, "B")): add(f"Reverser{i}Pawl{x}", tuple(np.array(at) + s * p["pivot"]), BLUE, b.put(b.extrude([here([p["loop"]], p["pivot"])[0], b.hole(b.circle(.10, max(12, G["round"] // 2)))], 7.625, 7.775, b.bevel(.012)), turn=0 if s > 0 else 180))
     # --- the stem, the sliding pinion on its square, and the winding pinion
     X = lambda m: about_stem(m, b); n = G["round"] * 2; line = lambda pts: X(b.lathe(pts, 0, n, closed=False)); p10 = 360 / BREGUET
     sq = lambda h: b.rounded(square(h), .04, 1, least=1); long_box = b.extrude([sq(.20)], 8.60, 9.87)
-    add("Stem", O, STEEL, X(long_box), line([(0, 9.90), (.33, 9.90), (.33, 10.64), (.26, 10.64), (.26, 10.86), (.40, 10.86), (.42, 10.88), (.42, 20.48), (.40, 20.50), (0, 20.50)]))
-    disc = lambda r, x0, x1, c=.02: X(b.extrude([b.circle(r, n), b.hole(sq(.23))], x0, x1, b.edge(0, c), b.edge(0, c)))
+    add("Stem", O, STEEL, X(long_box), line([(0, 9.84), (.33, 9.84), (.33, 10.64), (.26, 10.64), (.26, 10.86), (.40, 10.86), (.42, 10.88), (.42, 20.48), (.40, 20.50), (0, 20.50)]))
+    disc = lambda r, x0, x1, c=.01: X(b.extrude([b.circle(r, n), b.hole(sq(.23))], x0, x1, b.edge(0, c), b.edge(0, c)))
     low = 9.70; saw = breguet(low); a = [k * p10 for k in range(BREGUET + 1)]
     teeth = face_teeth(b, .43, .56, 9.625, lambda t, s: 9.745 + saw(t, s) - low, a); castle = []
     for k in range(CASTLE_T): m = -90 + (k + .5) * 45; castle += [(m - 7.5), (m + 7.5)]
     up = lambda t, s: 9.02 if any(m <= t + s * 1e-6 <= n_ for m, n_ in zip(castle[::2], castle[1::2])) or any(m <= t + s * 1e-6 - 360 <= n_ for m, n_ in zip(castle[::2], castle[1::2])) else 9.20
     brk = sorted({x % 360 for x in castle}); brk = brk + [brk[0] + 360]; crown = face_teeth(b, .43, .575, 9.255, up, brk, -1)
-    add("SlidingPinion", O, STEEL, X(teeth), X(crown), disc(.40, 9.02, 9.25), disc(.575, 9.28, 9.375), disc(.34, 9.40, 9.595), disc(.40, 9.625, 9.72))
+    add("SlidingPinion", O, STEEL, X(teeth), X(crown), disc(.45, 9.03, 9.30), disc(.575, 9.24, 9.375), disc(.34, 9.35, 9.63), disc(.45, 9.60, 9.72))
     u = (b.PHASE["crown"] / (360 / b.CROWN_T)) % 1; saw2 = breguet(9.93 - BREGUET_H + .0, BREGUET_PLAY); a2 = [BREGUET_PLAY + k * p10 for k in range(BREGUET + 1)]
-    add("WindingPinion", O, STEEL, X(b.gear(b.WINDING_T, .70, 2.0, 9.98, 10.60, .36, turn=90 - (.5 + u) * 360 / b.WINDING_T)), X(face_teeth(b, .43, .565, 9.955, lambda t, s: saw2(t, s) + .005, a2, -1)))
+    add("WindingPinion", O, STEEL, X(b.gear(b.WINDING_T, .70, 2.0, 9.98, 10.60, .36, turn=90 - (.5 + u) * 360 / b.WINDING_T)), X(face_teeth(b, .43, .565, 10.00, lambda t, s: saw2(t, s) + .005, a2, -1)))
     # --- setting lever, yoke, detent, stop lever
     flat("SettingLever", LEVER_P, STEEL, f["lever"], LEVER_Y, [(LEVER_P, .19)], .05); at = lambda q, c: (q[0] - c[0], q[1] - c[1])
-    add("SettingLever", LEVER_P, STEEL, b.rod(.08, 5.11, 5.65, at((GROOVE_X, 0), LEVER_P)), b.rod(PIN_R, 1.50, 4.87, at(PIN_Q, LEVER_P)))
-    flat("Yoke", YOKE_P, BRUSHED, f["yoke"], YOKE_Y, [(YOKE_P, .17)], .05); add("Yoke", YOKE_P, STEEL, b.rod(.07, 4.85, 5.55, at((YOKE_X, 0), YOKE_P)), b.rod(LUG_R, 4.85, 5.08, at(LUG, YOKE_P)))
+    add("SettingLever", LEVER_P, STEEL, b.rod(.08, 5.05, 5.65, at((GROOVE_X, 0), LEVER_P)), b.rod(PIN_R, 1.50, 4.93, at(PIN_Q, LEVER_P)))
+    flat("Yoke", YOKE_P, BRUSHED, f["yoke"], YOKE_Y, [(YOKE_P, .17)], .05); add("Yoke", YOKE_P, STEEL, b.rod(.07, 4.79, 5.55, at((YOKE_X, 0), YOKE_P)), b.rod(LUG_R, 4.79, 5.08, at(LUG, YOKE_P)))
     flat("LeverJumper", JUMPER_P, BLUE, f["jumper"], YOKE_Y, [(JUMPER_P, .15)], .05)
-    flat("StopLever", STOP_P, BRUSHED, f["stop"], STOP_Y, [(STOP_P, .15)], .05); add("StopLever", STOP_P, STEEL, b.rod(.07, 2.78, 5.24, at(f["stop_post"], STOP_P)))
-    for (q, r, y) in ((LEVER_P, .16, 5.16), (YOKE_P, .14, 4.86), (JUMPER_P, .12, 4.86), (STOP_P, .12, 2.80)): b.STILL_EXTRA["MainPlate"].append((STEEL, b.rod(r, 2.61, y, q)))
+    flat("StopLever", STOP_P, BRUSHED, f["stop"], STOP_Y, [(STOP_P, .15)], .05); add("StopLever", STOP_P, STEEL, b.rod(.07, 2.72, 5.24, at(f["stop_post"], STOP_P)))
+    for (q, r, y) in ((LEVER_P, .16, 5.16), (YOKE_P, .14, 4.86), (JUMPER_P, .12, 4.86), (STOP_P, .12, 2.80)): b.STILL_EXTRA["MainPlate"].append((STEEL, b.rod(r, 2.55, y, q)))
     # --- the setting wheel, the rocker with the corrector wheel, and its star
     r_up = SETTING_T * (.523 * 2 * math.pi / CASTLE_T) / (2 * math.pi); r_lo = LOW_T * M_LOW / 2; r_k = SIDE_T * M_LOW / 2
-    add("SettingWheel", S, BRASS, b.simple(b.gear, SETTING_T, r_up, .52, 5.33, 5.48, .14 + b.GAP, 5, .42)); add("SettingWheel", S, STEEL, b.rod(.14, 1.16, 5.60), b.rod(.09, 5.63, 6.10), b.simple(b.gear, LOW_T, r_lo, r_k, 1.19, 1.35, .14 + b.GAP))
+    add("SettingWheel", S, BRASS, b.simple(b.gear, SETTING_T, r_up, .52, 5.33, 5.48, .14 - b.SEAT, 5, .42)); add("SettingWheel", S, STEEL, b.rod(.14, 1.16, 5.60), b.rod(.09, 5.56, 6.10), b.simple(b.gear, LOW_T, r_lo, r_k, 1.19, 1.35, .14 - b.SEAT))
     k0 = tuple(K[0]); d = math.degrees(math.atan2(k0[1] - S[1], k0[0] - S[0])); spin = b.mate(0, LOW_T, SIDE_T, d); b.PHASE["corrector"] = spin
-    flat("SettingRocker", S, BRUSHED, f["rocker"], ROCK_Y, [(S, .17)], .05); add("SettingRocker", S, STEEL, b.rod(.12, .74, 1.47, at(k0, S)))
-    add("CorrectorWheel", k0, BRASS, b.simple(b.gear, SIDE_T, r_k, r_lo, 1.20, 1.34, .15, 4, .40, turn=spin)); add("CorrectorWheel", k0, STEEL, b.extrude([b.rounded(f["star"], .05, 2, least=1), b.hole(b.circle(.15, G["round"]))], .74, .90, b.bevel(.02)), b.ring(.15, .30, .93, 1.17))
+    flat("SettingRocker", S, BRUSHED, f["rocker"], ROCK_Y, [(S, .17)], .05); add("SettingRocker", S, STEEL, b.rod(.12, .74, 1.53, at(k0, S)))
+    add("CorrectorWheel", k0, BRASS, b.simple(b.gear, SIDE_T, r_k, r_lo, 1.20, 1.34, .15, 4, .40, turn=spin)); add("CorrectorWheel", k0, STEEL, b.extrude([b.rounded(f["star"], .05, 2, least=1), b.hole(b.circle(.15, G["round"]))], .74, .90, b.bevel(.02)), b.ring(.15, .30, .88, 1.22))
 
 
 # ---------------------------------------------------------------- what a watchmaker would work out. All of it estimates

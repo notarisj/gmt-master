@@ -26,7 +26,8 @@ As in Blender's Front view, with Z up:
 - The bezel has its 12 o'clock mark at the top.
 - The date wheel has 1 in the window. The app turns it clockwise by 1/31 of a turn a day, so the numbers go up anticlockwise.
 - Every location, rotation and scale is applied, and **every origin is at 0, 0, 0**. That holds for the groups too. The app sets the rotation of the moving parts itself.
-- From back to front: date wheel, dial, hour hand, 24-hour hand, minute hand, seconds hand, glass, lens. Nothing touches or shares a surface: leave at least 0.02 mm, or it flickers.
+- From back to front: date wheel, dial, hour hand, 24-hour hand, minute hand, seconds hand, glass, lens. What moves on its own leaves at least 0.02 mm to everything else, and no two finishes share a surface, or it flickers.
+- What is fixed to something reaches 0.02 to 0.04 mm into it, as the lume does into the metal around it. Otherwise air shows between them from close up.
 
 ## Parts
 

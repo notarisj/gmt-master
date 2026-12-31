@@ -6,9 +6,9 @@ The sample watch: an original GMT watch, made by a script, that anyone may use, 
 
 | File | What it is |
 |---|---|
-| `Watch.rkassets/watch.usdz` | The model, 246,118 triangles |
+| `Watch.rkassets/watch.usdz` | The model, 236,556 triangles |
 | `Watch.rkassets/MainScene.usda` | Stands it up for RealityKit. The same for every watch |
-| `watch-detail.usdz` | The finer version, for High detail, 401,760 triangles |
+| `watch-detail.usdz` | The finer version, for High detail, 385,544 triangles |
 | `build_watch.py` | Makes both. Every measurement is at the top, in millimetres |
 | `check_watch.py` | Checks what it made, down to the gaps between the parts |
 | `watch-movement.usdz`, `watch-movement-detail.usdz` | The same watch with its movement inside |
@@ -63,30 +63,30 @@ The clasp looks folded shut and can't open.
 | Part | Standard | Detail |
 |---|---|---|
 | `HourHand_Mesh` | 2,504 | 4,268 |
-| `HourHand_Lume_Mesh` | 362 | 532 |
+| `HourHand_Lume_Mesh` | 140 | 172 |
 | `MinuteHand_Mesh` | 2,536 | 4,268 |
-| `MinuteHand_Lume_Mesh` | 372 | 532 |
+| `MinuteHand_Lume_Mesh` | 144 | 172 |
 | `SecondHand_Mesh` | 4,196 | 6,844 |
-| `SecondHand_Lume_Mesh` | 156 | 236 |
+| `SecondHand_Lume_Mesh` | 60 | 76 |
 | `GmtHand_Mesh` | 2,484 | 4,264 |
-| `GmtHand_Lume_Mesh` | 176 | 260 |
+| `GmtHand_Lume_Mesh` | 68 | 84 |
 | `HandPosts_Mesh` | 1,600 | 3,456 |
 | `Bezel_Mesh` | 10,560 | 14,976 |
-| `Bezel_Numerals_Mesh` | 4,492 | 7,044 |
+| `Bezel_Numerals_Mesh` | 4,560 | 6,968 |
 | `Bezel_Ring_Mesh` | 57,600 | 82,944 |
 | `DateWheel_Mesh` | 1,920 | 2,304 |
-| `DateWheel_Numbers_Mesh` | 7,592 | 10,668 |
+| `DateWheel_Numbers_Mesh` | 7,552 | 10,060 |
 | `Dial_Base_Mesh` | 2,148 | 2,676 |
 | `Dial_HourTicks_Mesh` | 720 | 720 |
-| `Dial_Print_Mesh` | 1,120 | 1,524 |
+| `Dial_Print_Mesh` | 1,064 | 1,352 |
 | `Marker_Frames_Mesh` | 6,736 | 9,312 |
-| `Marker_Lumes_Mesh` | 2,592 | 3,696 |
+| `Marker_Lumes_Mesh` | 1,008 | 1,200 |
 | `Rehaut_Mesh` | 10,560 | 14,976 |
-| `Crystal_Glass_Mesh` | 15,360 | 23,040 |
+| `Crystal_Glass_Mesh` | 9,600 | 13,824 |
 | `Crystal_Cyclops_Mesh` | 3,680 | 8,176 |
-| `Crystal_Gaskets_Mesh` | 9,600 | 13,824 |
-| `Case_Middle_Mesh` | 17,088 | 24,744 |
-| `Case_Tops_Mesh` | 1,456 | 2,088 |
+| `Crystal_Gaskets_Mesh` | 6,720 | 9,216 |
+| `Case_Middle_Mesh` | 18,336 | 26,616 |
+| `Case_Tops_Mesh` | 1,552 | 2,232 |
 | `Case_Back_Mesh` | 7,200 | 9,792 |
 | `Case_SpringBars_Mesh` | 640 | 1,440 |
 | `Crown_Mesh` | 21,420 | 36,600 |
@@ -94,4 +94,4 @@ The clasp looks folded shut and can't open.
 | `Bracelet_Links_Brushed_Mesh` | 30,336 | 66,592 |
 | `Clasp_Polished_Mesh` | 4,952 | 9,988 |
 | `Clasp_Brushed_Mesh` | 1,912 | 4,296 |
-| **All** | **246,118** | **401,760** |
+| **All** | **236,556** | **385,544** |

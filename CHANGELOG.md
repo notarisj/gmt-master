@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.6.2 (31 December 2026)
+
+- GMT Automatic has no more hairline gaps: the lume fills the hands and markers, and every wheel, jewel, screw and numeral sits firmly in place. Before, you could see past their edges from close up.
+- Its numerals and letters are redrawn, with even strokes, true curves and clean corners. The foot of the 2 now starts where it should.
+- The edge behind the transparent dial is round from close up too.
+
 ## 3.6.1 (31 December 2026)
 
 - The rotor swings gently as you turn the watch, as in a watch held in the fingers. Before, a quick turn sent it spinning.

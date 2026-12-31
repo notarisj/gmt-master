@@ -13,8 +13,13 @@ import movement_pose as mp
 
 cw.LIMIT.update({"watch-movement": 250000, "watch-movement-detail": 500000}); cw.GROUPS["Movement"] = "Watch"
 if not any("--app-materials" in a for a in sys.argv): cw.MATERIALS += ["Brass", "Ruby", "Steel_Blued"]
+cw.HELD += [{"HandPosts_Mesh", x + "_Steel_Polished_Mesh"} for x in ("CannonPinion", "GmtWheel", "HourWheel", "SecondsWheel")]                       # the tubes that carry the hands
+cw.HELD += [{"Mainspring_Steel_Blued_Mesh", "RatchetWheel_Steel_Polished_Mesh"}, {"Mainspring_Steel_Blued_Mesh", "Barrel_Steel_Brushed_Mesh"}]                  # a spring's two ends
+cw.HELD += [{"Hairspring_Steel_Blued_Mesh", "Balance_Brass_Mesh"}, {"Hairspring_Steel_Blued_Mesh", "BalanceCock_Steel_Polished_Mesh"}, {"ClickSpring_Steel_Blued_Mesh", "BarrelBridge_Steel_Polished_Mesh"}]
+cw.HELD += [{"Crown_Mesh", "Stem_Steel_Polished_Mesh"}, {"Crown_Mesh", "Case_Middle_Mesh"}]
 say = cw.say
 STILL = "MainPlate BarrelBridge TrainBridge BalanceCock LeverCock WindingBridge".split()
+fits = cw.fits; cw.fits = lambda a, b, up: fits(a, b, up) or (up[a] in STILL and up[b] in STILL)       # the bridges stand on the plate
 
 
 def moved(T, ops):
@@ -94,7 +99,7 @@ def movement(path, J):
             for i in range(len(at)):
                 for j in range(i):
                     a, b = at[i], at[j]
-                    if (a[0] == b[0] and a[1] != "Crown_Mesh" and b[1] != "Crown_Mesh") or a[1] == b[1] or not (a[3] or b[3]) or not ((hi[i] + .04 >= lo[j]) & (lo[i] - .04 <= hi[j])).all(): continue
+                    if (a[0] == b[0] and a[1] != "Crown_Mesh" and b[1] != "Crown_Mesh") or a[1] == b[1] or {a[1], b[1]} in cw.HELD or not (a[3] or b[3]) or not ((hi[i] + .04 >= lo[j]) & (lo[i] - .04 <= hi[j])).all(): continue
                     X = cw.near(a[2], b[2], .04)
                     if not len(X): continue
                     d, h = cw.closest(a[2][X[:, 0]], b[2][X[:, 1]]); m = -1 if h.any() else float(d.min()); key = str(np.round(a[2][X[:, 0]].reshape(-1, 3).mean(0), 2)) + " t {t:.4g} rotor {rotor:.4g} crown {crown:.4g} pull {pull:.3g}".format(**s)
