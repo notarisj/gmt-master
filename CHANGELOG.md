@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.6.1 (31 December 2026)
+
+- The rotor swings gently as you turn the watch, as in a watch held in the fingers. Before, a quick turn sent it spinning.
+
 ## 3.6 (31 December 2026)
 
 - See GMT Automatic at work from the front: in Movement, a slider makes the dial, the date ring and the plate behind them transparent. The hands, the markers and the date stay, so you can still tell the time.

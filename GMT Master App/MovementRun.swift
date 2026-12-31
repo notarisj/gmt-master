@@ -59,8 +59,10 @@ struct MovementRun {
     /// How strongly the rotor is pulled round for each m/s², in 1/s² a radian: its middle is 6.7 mm from its axis, and it turns
     /// as if all of it were 8.5 mm away.
     private static let rotorPull = 0.0067 / (0.0085 * 0.0085)
-    /// How far the watch is from what it's turned about, in metres, as if on an arm.
-    private static let arm = 0.12
+    /// How far the watch is from what it's turned about, in metres, by someone who holds it in their fingers.
+    private static let arm = 0.02
+    /// The hardest push that it gets from them, in m/s².
+    private static let hardestPush = 3.0
 
     init(_ mechanism: Mechanism) { self.mechanism = mechanism }
 
@@ -228,7 +230,7 @@ struct MovementRun {
             let angle = state.rotor * .pi / 180
             let pull = force.y * sin(angle) - force.x * cos(angle)
             rotorSpeed += Self.rotorPull * pull * time
-            rotorSpeed *= exp(-1.5 * time)
+            rotorSpeed *= exp(-6 * time)
             let resistance = isWinding ? winding * min(1, abs(rotorSpeed) / 8) : 0
             let hold = Self.rotorPull * (0.02 * Self.gravity + resistance) * time
             rotorSpeed = abs(rotorSpeed) > hold ? rotorSpeed - (rotorSpeed < 0 ? -hold : hold) : 0
@@ -248,7 +250,7 @@ struct MovementRun {
         self.place = place
         // A hand's jitter isn't a push.
         let eased = simd_mix(speed, now, SIMD3(repeating: 1 - exp(-delta / 0.05)))
-        let push = simd_clamp((eased - speed) / delta, SIMD3(repeating: -40), SIMD3(repeating: 40))
+        let push = simd_clamp((eased - speed) / delta, SIMD3(repeating: -Self.hardestPush), SIMD3(repeating: Self.hardestPush))
         speed = eased
         let felt = SIMD3(0, -Self.gravity, 0) - push
         let force = felt.x * view.right + felt.y * view.up + felt.z * view.back

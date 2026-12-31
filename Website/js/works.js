@@ -336,8 +336,10 @@ const gravity = 9.81;
 /// How strongly the rotor is pulled round for each m/s², in 1/s² a radian: its middle is 6.7 mm from its axis, and it turns as
 /// if all of it were 8.5 mm away.
 const rotorPull = 0.0067 / 0.0085 ** 2;
-/// How far the watch is from what it's turned about, in metres, as if on an arm.
-const arm = 0.12;
+/// How far the watch is from what it's turned about, in metres, by someone who holds it in their fingers.
+const arm = 0.02;
+/// The hardest push that it gets from them, in m/s².
+const hardestPush = 3;
 
 /// The movement of the watch on show. It runs by the exact time; what the visitor does with the crown comes on top of that.
 export class Works {
@@ -523,7 +525,7 @@ export class Works {
       const pull = force[1] * Math.sin(angle) - force[0] * Math.cos(angle);
       const hold = 0.02 * gravity + (this.#isWinding ? winding * Math.min(1, Math.abs(this.#rotorSpeed) / 8) : 0);
       this.#rotorSpeed += rotorPull * pull * time;
-      this.#rotorSpeed *= Math.exp(-1.5 * time);
+      this.#rotorSpeed *= Math.exp(-6 * time);
       this.#rotorSpeed = Math.sign(this.#rotorSpeed) * Math.max(0, Math.abs(this.#rotorSpeed) - rotorPull * hold * time);
       if (this.#rotorSpeed === 0) continue;
       const { wound } = this.state;
@@ -542,7 +544,7 @@ export class Works {
     this.#place = place;
     // A hand's jitter isn't a push.
     const eased = this.#speed.map((value, i) => mix(value, speed[i], 1 - Math.exp(-delta / 0.05)));
-    const push = eased.map((value, i) => clamp((value - this.#speed[i]) / delta, -40, 40));
+    const push = eased.map((value, i) => clamp((value - this.#speed[i]) / delta, -hardestPush, hardestPush));
     this.#speed = eased;
     const felt = [-push[0], -gravity - push[1], -push[2]];
     return [0, 1].map((axis) => felt[0] * right[axis] + felt[1] * up[axis] + felt[2] * back[axis]);
